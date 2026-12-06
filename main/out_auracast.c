@@ -20,6 +20,7 @@ typedef struct {
     big_profile_t prof;
     audio_source_t *src;
     lc3_enc_t *enc;
+    int reader;
 } big_ctx_t;
 
 // ---- BLE backend (TODO on the board) ----------------------------------------
@@ -57,7 +58,7 @@ static void big_task(void *arg)
     int64_t enc_us_sum = 0, enc_us_max = 0, t_log = esp_timer_get_time();
     for (;;) {
         size_t have = 0;
-        while (have < n) have += audio_source_read(c->src, pcm + have, n - have, 100);
+        while (have < n) have += audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
 
         size_t len = 0;
         int64_t t0 = esp_timer_get_time();
@@ -109,6 +110,12 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
         free(c);
         return e;
     }
+    c->reader = audio_source_add_reader(src, 100);
+    if (c->reader < 0) {
+        lc3_enc_destroy(c->enc);
+        free(c);
+        return ESP_ERR_NO_MEM;
+    }
     backend_start(c);   // failure is tolerated: dry run
     if (xTaskCreate(big_task, "big", 6144, c, 9, NULL) != pdPASS) {
         lc3_enc_destroy(c->enc);
@@ -116,25 +123,4 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
-}
-
-esp_err_t out_auracast_start_default(audio_source_t *src)
-{
-    // Provisional values (LC3 48 kHz / 10 ms / 100 octets, BAP-style QoS). Phase 4 replaces
-    // this with presets; all of it still has to be validated against the JBL Flip 7.
-    big_profile_t p = {
-        .source_index = 0,
-        .sample_rate = 48000,
-        .frame_us = 10000,
-        .octets_per_frame = 100,
-        .rtn = 4,
-        .max_transport_latency_ms = 65,
-        .presentation_delay_us = 40000,
-        .phy = BIG_PHY_2M,
-        .tx_power_dbm = 127,
-        .encrypted = false,
-    };
-    strlcpy(p.name, CONFIG_AB_AURACAST_NAME, sizeof(p.name));
-    strlcpy(p.language, CONFIG_AB_AURACAST_LANG, sizeof(p.language));
-    return out_auracast_start(&p, src);
 }

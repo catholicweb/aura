@@ -1,6 +1,6 @@
 # TODO — pasos que faltan
 
-Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-3 preparadas sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
+Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
 
 ## Fase 1 — Validar la base (antes de seguir)
 - [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
@@ -21,10 +21,10 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-3 preparadas sin
 - [ ] Fijar versión de ESP-IDF (LE Audio está en preview)
 
 ## Fase 4 — Perfiles de BIG
-- [ ] Estructura de config por BIG: nombre, idioma, códec (24/48 kHz, 7,5/10 ms), octetos/frame, retransmisiones, latencia máx., presentation delay, clave
-- [ ] Preset **baja latencia** (2M PHY, 7,5 ms, pocas retransmisiones)
-- [ ] Preset **largo alcance** (más retransmisiones, 10 ms, más potencia TX; Coded PHY solo si los altavoces lo reciben)
-- [ ] Varios BIG simultáneos; guardar en NVS
+- [~] Estructura de config por BIG: nombre, idioma, códec (24/48 kHz, 7,5/10 ms), octetos/frame, retransmisiones, latencia máx., presentation delay, clave
+- [~] Preset **baja latencia** (2M PHY, 7,5 ms, pocas retransmisiones)
+- [~] Preset **largo alcance** (más retransmisiones, 10 ms, más potencia TX; Coded PHY solo si los altavoces lo reciben)
+- [~] Varios BIG simultáneos; guardar en NVS (`big_manager.c`, `big_store.c`; cada BIG lee de su propio reader del `audio_in`; falta saber cuántos BIG admite el controlador del S31)
 - [ ] Medir latencia extremo a extremo de cada preset
 
 ## Fase 5 — Salida USB

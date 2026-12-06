@@ -73,6 +73,10 @@ menu "Audio Bridge"
         string "Language (ISO 639-3)"
         default "eng"
         depends on AB_AURACAST_ENABLED
+    config AB_AURACAST_LONG_RANGE_BIG
+        bool "Also start a second, long-range BIG (\"<name> Far\")"
+        default n
+        depends on AB_AURACAST_ENABLED
     choice AB_LC3_BACKEND
         prompt "LC3 encoder backend"
         default AB_LC3_NONE

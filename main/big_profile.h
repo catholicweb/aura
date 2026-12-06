@@ -1,8 +1,12 @@
 #pragma once
-// Parameters of one Broadcast Isochronous Group (BIG) with a single BIS (mono).
-// Presets, validation and NVS storage live in big_profile.c / big_store.c (phase 4).
+// Parameters of one Broadcast Isochronous Group (BIG) with a single BIS (mono), plus presets,
+// validation and NVS storage.
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include "esp_err.h"
+
+#define BIG_MAX 4
 
 typedef enum {
     BIG_PHY_1M = 1,
@@ -25,3 +29,23 @@ typedef struct {
     bool encrypted;
     char code[17];                 // broadcast code (<= 16 chars), only if encrypted
 } big_profile_t;
+
+typedef enum {
+    BIG_PRESET_LOW_LATENCY,   // 2M PHY, 7.5 ms frames, few retransmissions
+    BIG_PRESET_LONG_RANGE,    // 1M PHY, 10 ms frames, more retransmissions, more TX power
+} big_preset_t;
+
+// Values follow the shape of the BAP QoS sets; they must be validated on the real hardware.
+void big_profile_preset(big_preset_t preset, const char *name, const char *lang,
+                        big_profile_t *out);
+// false + message in err if the profile is not usable.
+bool big_profile_validate(const big_profile_t *p, char *err, size_t cap);
+uint32_t big_profile_bitrate_bps(const big_profile_t *p);
+
+// NVS storage (namespace "aura"). ESP_ERR_NOT_FOUND if nothing saved,
+// ESP_ERR_INVALID_VERSION if the stored layout is from another firmware.
+esp_err_t big_store_load(big_profile_t *list, size_t max, size_t *count);
+esp_err_t big_store_save(const big_profile_t *list, size_t count);
+
+// Loads profiles from NVS (or builds defaults from Kconfig) and starts one BIG per profile.
+esp_err_t big_manager_start(void);

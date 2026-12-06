@@ -10,6 +10,7 @@
 #include "freertos/ringbuf.h"
 
 #define AUDIO_IN_MAX_SOURCES 4
+#define AUDIO_IN_MAX_READERS 4   // independent consumers (e.g. one per BIG) per source
 
 typedef struct audio_source audio_source_t;
 
@@ -23,8 +24,10 @@ struct audio_source {
     uint32_t sample_rate;
     const audio_source_ops_t *ops;
     void *ctx;
-    RingbufHandle_t ring;
-    size_t ring_bytes;
+    RingbufHandle_t readers[AUDIO_IN_MAX_READERS];   // one ring per consumer
+    size_t reader_bytes[AUDIO_IN_MAX_READERS];
+    volatile int n_readers;
+    uint32_t default_ring_ms;
     uint32_t capture_latency_us;   // estimate: chunk accumulation + one DMA frame
     volatile uint32_t overruns;    // chunks dropped because the ring was full
     volatile uint32_t samples_in;
@@ -47,7 +50,11 @@ bool audio_source_push(audio_source_t *src, const int16_t *samples, size_t n);
 
 // --- For consumers ----------------------------------------------------------
 // Returns the number of samples copied (0 on timeout). May return fewer than asked.
-size_t audio_source_read(audio_source_t *src, int16_t *dst, size_t max_samples, uint32_t timeout_ms);
+// Every consumer gets its own ring (fan-out), so several BIGs/outputs can share one source.
+// ring_ms = 0 uses the source's default. Returns the reader index, or <0 on error.
+int audio_source_add_reader(audio_source_t *src, uint32_t ring_ms);
+size_t audio_source_read(audio_source_t *src, int reader, int16_t *dst, size_t max_samples,
+                         uint32_t timeout_ms);
 void audio_source_get_stats(audio_source_t *src, audio_stats_t *out);
 
 // --- Registry ---------------------------------------------------------------

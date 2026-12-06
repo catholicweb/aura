@@ -1,4 +1,5 @@
 #include "audio_in.h"
+#include "big_profile.h"
 #include "out_auracast.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -44,7 +45,7 @@ void app_main(void)
     if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
 #if CONFIG_AB_AURACAST_ENABLED
     if (a == ESP_OK) {
-        esp_err_t b = out_auracast_start_default(audio_in_get(0));
+        esp_err_t b = big_manager_start();
         if (b != ESP_OK) ESP_LOGW(TAG, "auracast not running: %s", esp_err_to_name(b));
     }
 #endif

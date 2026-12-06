@@ -21,9 +21,8 @@ esp_err_t audio_source_init(audio_source_t *src, const char *name, uint32_t samp
     src->sample_rate = sample_rate;
     src->ops = ops;
     src->ctx = ctx;
-    src->ring_bytes = (size_t)(sample_rate / 1000) * ring_ms * sizeof(int16_t);
-    src->ring = xRingbufferCreate(src->ring_bytes, RINGBUF_TYPE_BYTEBUF);
-    return src->ring ? ESP_OK : ESP_ERR_NO_MEM;
+    src->default_ring_ms = ring_ms;
+    return ESP_OK;
 }
 
 bool audio_source_push(audio_source_t *src, const int16_t *s, size_t n)
@@ -36,17 +35,37 @@ bool audio_source_push(audio_source_t *src, const int16_t *s, size_t n)
     if (pk > 32767) pk = 32767;
     if (pk > src->peak) src->peak = (int16_t)pk;
     src->samples_in += n;
-    if (xRingbufferSend(src->ring, s, n * sizeof(int16_t), 0) != pdTRUE) {
-        src->overruns++;
-        return false;
+    bool ok = true;
+    int nr = src->n_readers;
+    for (int i = 0; i < nr; i++) {
+        if (xRingbufferSend(src->readers[i], s, n * sizeof(int16_t), 0) != pdTRUE) {
+            src->overruns++;
+            ok = false;
+        }
     }
-    return true;
+    return ok;
 }
 
-size_t audio_source_read(audio_source_t *src, int16_t *dst, size_t max_samples, uint32_t timeout_ms)
+int audio_source_add_reader(audio_source_t *src, uint32_t ring_ms)
 {
+    if (!src || src->n_readers >= AUDIO_IN_MAX_READERS) return -1;
+    if (!ring_ms) ring_ms = src->default_ring_ms;
+    size_t bytes = (size_t)(src->sample_rate / 1000) * ring_ms * sizeof(int16_t);
+    RingbufHandle_t rb = xRingbufferCreate(bytes, RINGBUF_TYPE_BYTEBUF);
+    if (!rb) return -1;
+    int idx = src->n_readers;
+    src->readers[idx] = rb;
+    src->reader_bytes[idx] = bytes;
+    src->n_readers = idx + 1;   // publish last: the capture task iterates n_readers
+    return idx;
+}
+
+size_t audio_source_read(audio_source_t *src, int reader, int16_t *dst, size_t max_samples,
+                         uint32_t timeout_ms)
+{
+    if (reader < 0 || reader >= src->n_readers) return 0;
     size_t got = 0;
-    void *p = xRingbufferReceiveUpTo(src->ring, &got, pdMS_TO_TICKS(timeout_ms),
+    void *p = xRingbufferReceiveUpTo(src->readers[reader], &got, pdMS_TO_TICKS(timeout_ms),
                                      max_samples * sizeof(int16_t));
     if (!p) return 0;
     memcpy(dst, p, got);
@@ -56,8 +75,12 @@ size_t audio_source_read(audio_source_t *src, int16_t *dst, size_t max_samples, 
 
 void audio_source_get_stats(audio_source_t *src, audio_stats_t *out)
 {
-    size_t free_b = xRingbufferGetCurFreeSize(src->ring);
-    size_t used_b = free_b < src->ring_bytes ? src->ring_bytes - free_b : 0;
+    size_t used_b = 0;
+    for (int i = 0; i < src->n_readers; i++) {
+        size_t free_b = xRingbufferGetCurFreeSize(src->readers[i]);
+        size_t u = free_b < src->reader_bytes[i] ? src->reader_bytes[i] - free_b : 0;
+        if (u > used_b) used_b = u;
+    }
     out->peak = src->peak;
     src->peak = 0;
     out->overruns = src->overruns;
