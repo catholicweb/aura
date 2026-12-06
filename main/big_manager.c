@@ -1,0 +1,53 @@
+#include <string.h>
+#include "audio_in.h"
+#include "big_profile.h"
+#include "esp_log.h"
+#include "out_auracast.h"
+#include "sdkconfig.h"
+
+static const char *TAG = "big_mgr";
+
+esp_err_t big_manager_start(void)
+{
+    big_profile_t list[BIG_MAX];
+    size_t n = 0;
+    esp_err_t e = big_store_load(list, BIG_MAX, &n);
+    if (e != ESP_OK || n == 0) {
+        // Nothing (valid) saved: defaults from Kconfig. They are not written to NVS, so
+        // changing Kconfig still has effect until the web UI saves a configuration.
+        n = 0;
+        big_profile_preset(BIG_PRESET_LOW_LATENCY, CONFIG_AB_AURACAST_NAME,
+                           CONFIG_AB_AURACAST_LANG, &list[n++]);
+#if CONFIG_AB_AURACAST_LONG_RANGE_BIG
+        big_profile_preset(BIG_PRESET_LONG_RANGE, CONFIG_AB_AURACAST_NAME " Far",
+                           CONFIG_AB_AURACAST_LANG, &list[n++]);
+#endif
+    }
+
+    int started = 0;
+    esp_err_t first_err = ESP_ERR_NOT_FOUND;
+    for (size_t i = 0; i < n; i++) {
+        char msg[64];
+        if (!big_profile_validate(&list[i], msg, sizeof(msg))) {
+            ESP_LOGW(TAG, "BIG %u '%s' invalid: %s", (unsigned)i, list[i].name, msg);
+            continue;
+        }
+        audio_source_t *src = audio_in_get(list[i].source_index);
+        if (!src) {
+            ESP_LOGW(TAG, "BIG %u '%s': no audio source %u", (unsigned)i, list[i].name,
+                     (unsigned)list[i].source_index);
+            continue;
+        }
+        esp_err_t s = out_auracast_start(&list[i], src);
+        if (s == ESP_OK) {
+            started++;
+            ESP_LOGI(TAG, "BIG %u '%s': %u Hz, %u us, %u kbps, rtn %u, phy %d", (unsigned)i,
+                     list[i].name, (unsigned)list[i].sample_rate, (unsigned)list[i].frame_us,
+                     (unsigned)(big_profile_bitrate_bps(&list[i]) / 1000), (unsigned)list[i].rtn,
+                     (int)list[i].phy);
+        } else if (first_err == ESP_ERR_NOT_FOUND) {
+            first_err = s;
+        }
+    }
+    return started ? ESP_OK : first_err;
+}

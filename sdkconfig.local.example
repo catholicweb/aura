@@ -1,0 +1,10 @@
+# Copy to sdkconfig.local (git-ignored) and fill in. Never commit the real file.
+CONFIG_AB_WIFI_SSID="your-ssid"
+CONFIG_AB_WIFI_PASS="your-pass"
+
+# While developing over USB, avoid being overwritten by the latest release:
+# CONFIG_AB_OTA_ENABLED=n
+
+# The on-board mic (ES8311) and its default pins are already the Kconfig defaults.
+# Exercise the pipeline with a 440 Hz tone instead of the mic:
+# CONFIG_AB_AUDIO_TEST_TONE=y

@@ -1,8 +1,12 @@
+#include "audio_in.h"
+#include "big_profile.h"
+#include "out_auracast.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "nvs_flash.h"
 #include "ota_github.h"
+#include "sdkconfig.h"
 #include "wifi.h"
 
 static const char *TAG = "main";
@@ -35,5 +39,15 @@ void app_main(void)
     }
 
     ota_github_start();
-    // TODO: audio pipeline, BLE config, outputs...
+
+    // Audio must never block OTA: only log if capture is unavailable.
+    esp_err_t a = audio_in_start();
+    if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
+#if CONFIG_AB_AURACAST_ENABLED
+    if (a == ESP_OK) {
+        esp_err_t b = big_manager_start();
+        if (b != ESP_OK) ESP_LOGW(TAG, "auracast not running: %s", esp_err_to_name(b));
+    }
+#endif
+    // TODO: USB, DSP, BLE config...
 }

@@ -8,6 +8,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
+#include "esp_ota_ops.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -102,6 +103,16 @@ static void check_once(void)
     const char *cur = esp_app_get_description()->version;
     if (!is_newer(ver, cur)) {
         ESP_LOGI(TAG, "up to date (running %s, latest %s)", cur, ver);
+        return;
+    }
+
+    // A version that was rolled back before must not be installed again (auto-deploy would
+    // otherwise loop: update -> rollback -> update...). A newer version is tried normally.
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t bad_desc;
+    if (bad && esp_ota_get_partition_description(bad, &bad_desc) == ESP_OK &&
+        strcmp(bad_desc.version, ver) == 0) {
+        ESP_LOGW(TAG, "version %s was rolled back before, skipping", ver);
         return;
     }
 

@@ -14,4 +14,98 @@ menu "Audio Bridge"
     config AB_OTA_INTERVAL_MIN
         int "Update check interval (minutes)"
         default 15
+    config AB_AUDIO_SAMPLE_RATE
+        int "Capture sample rate (Hz)"
+        default 48000
+    config AB_AUDIO_FRAME_MS
+        int "Capture chunk size (ms)"
+        default 10
+    config AB_AUDIO_RING_MS
+        int "Ring buffer per source (ms)"
+        default 200
+    config AB_AUDIO_LEVEL_LOG
+        bool "Log level / ring fill / overruns every 5 s"
+        default y
+    config AB_AUDIO_TEST_TONE
+        bool "Add a 440 Hz test-tone source (no hardware needed)"
+        default n
+    config AB_MIC_ENABLED
+        bool "Enable on-board microphone"
+        default y
+    choice AB_MIC_TYPE
+        prompt "Microphone type"
+        default AB_MIC_TYPE_ES8311
+        depends on AB_MIC_ENABLED
+        config AB_MIC_TYPE_ES8311
+            bool "ES8311 codec + on-board analog mic (ESP32-S31-Function-CoreBoard-1)"
+        config AB_MIC_TYPE_I2S
+            bool "I2S MEMS (e.g. INMP441, 32-bit slot)"
+        config AB_MIC_TYPE_PDM
+            bool "PDM MEMS"
+    endchoice
+    config AB_MIC_PIN_CLK
+        int "Mic CLK pin (I2S: BCLK, PDM: CLK), -1 = unset"
+        default 53
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_WS
+        int "Mic WS pin (I2S only), -1 = unset"
+        default 55
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_DIN
+        int "Mic data pin, -1 = unset"
+        default 54
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_MCLK
+        int "Mic MCLK pin (the ES8311 needs it), -1 = unused"
+        default 52
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_SDA
+        int "Codec I2C SDA pin (ES8311)"
+        default 51
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_SCL
+        int "Codec I2C SCL pin (ES8311)"
+        default 50
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_ADDR
+        hex "Codec I2C address, esp_codec_dev style (0x30 = 7-bit 0x18)"
+        default 0x30
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_GAIN_DB
+        int "ES8311 mic gain (dB)"
+        range 0 42
+        default 24
+        depends on AB_MIC_ENABLED
+    config AB_MIC_RIGHT_CHANNEL
+        bool "I2S mic is on the right slot (L/R pin high)"
+        default n
+        depends on AB_MIC_ENABLED
+    config AB_MIC_I2S_RSHIFT
+        int "I2S 32-bit slot to int16 right shift (16 = top bits, lower = more gain)"
+        range 8 16
+        default 16
+        depends on AB_MIC_ENABLED
+    config AB_AURACAST_ENABLED
+        bool "Enable Auracast output (dry run until the BLE backend exists)"
+        default n
+    config AB_AURACAST_NAME
+        string "Broadcast name"
+        default "Aura"
+        depends on AB_AURACAST_ENABLED
+    config AB_AURACAST_LANG
+        string "Language (ISO 639-3)"
+        default "eng"
+        depends on AB_AURACAST_ENABLED
+    config AB_AURACAST_LONG_RANGE_BIG
+        bool "Also start a second, long-range BIG (\"<name> Far\")"
+        default n
+        depends on AB_AURACAST_ENABLED
+    choice AB_LC3_BACKEND
+        prompt "LC3 encoder backend"
+        default AB_LC3_NONE
+        config AB_LC3_NONE
+            bool "None (encoder not available yet)"
+        config AB_LC3_LIBLC3
+            bool "liblc3 (needs a component providing lc3.h)"
+    endchoice
 endmenu

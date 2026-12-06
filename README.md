@@ -1,17 +1,23 @@
-# esp32-audio-bridge
+# esp32-audio-bridge (aura)
 
-ESP32-S31 audio transmitter (USB + Auracast). Stage 1: self-updating from GitHub Releases.
+ESP32-S31 audio transmitter (USB + Auracast) on the ESP32-S31-Function-CoreBoard-1. Self-updating from GitHub Releases.
+Roadmap and status: see `TODO.md`.
 
-## First setup
-1. Create the GitHub repo (public) and set `CONFIG_AB_OTA_REPO="owner/repo"` in `sdkconfig.defaults`.
-2. Create `sdkconfig.local` (git-ignored):
-       CONFIG_AB_WIFI_SSID="your-ssid"
-       CONFIG_AB_WIFI_PASS="your-pass"
-3. `idf.py set-target esp32s31 && idf.py build flash monitor` (once, over USB).
-4. Release: `git tag v0.1.0 && git push --tags`. CI builds and publishes `firmware.bin` + `manifest.json`.
-5. The board checks every 15 min, downloads newer versions, reboots, and rolls back if the new image gets no network.
+## Board
+- ESP32-S31-WROOM-3: 16 MB flash, 16 MB PSRAM, Wi-Fi 6, Bluetooth 5.4 (LE audio capable), gigabit Ethernet (RJ45).
+- Onboard analog mic -> ES8311 codec (I2S audio + I2C control). Default pins in Kconfig: MCLK 52, BCLK 53, DIN 54, WS 55, I2C SDA 51 / SCL 50 (taken from a community config for this board; check against the schematic).
+- USB-C "USB Serial/JTAG" and USB-C to UART for flashing/console; the USB-A port is the OTG HS port wired as a host.
+
+## First setup (once, over USB)
+1. `cp sdkconfig.local.example sdkconfig.local` (git-ignored) and set the WiFi credentials.
+2. `idf.py set-target esp32s31 && idf.py build flash monitor`.
+
+## Deploy flow
+- Work on branches. A pull request builds the firmware (nothing is published).
+- Merging to `main` publishes release `v0.1.<run number>` and the board installs it within `CONFIG_AB_OTA_INTERVAL_MIN` (15 min). Docs-only changes do not redeploy.
+- The workflow lives in `.github/workflows/release.yml`; the reference copy is `docs/github-workflows/release.yml`.
+- Safety net: a new image that gets no network in 60 s is rolled back, and a version that was rolled back is not installed again. Audio health is not checked yet.
 
 ## Notes
-- Partition table assumes >= 4 MB flash.
-- Local builds are `0.0.0-dev` and will be replaced by the first release. Disable with `CONFIG_AB_OTA_ENABLED=n` in sdkconfig.local while developing.
+- Local builds are `0.0.0-dev`. Set `CONFIG_AB_OTA_ENABLED=n` in `sdkconfig.local` while developing over USB so it is not overwritten.
 - Next hardening step: signed app images so only your builds are accepted.
