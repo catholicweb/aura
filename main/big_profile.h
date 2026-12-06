@@ -28,6 +28,8 @@ typedef struct {
     int8_t tx_power_dbm;           // 127 = controller default
     bool encrypted;
     char code[17];                 // broadcast code (<= 16 chars), only if encrypted
+    bool jbl_compat;               // add the Harman manufacturer data JBL receivers look for
+    uint32_t broadcast_id;         // 24-bit Broadcast_ID, 0 = derive from the Bluetooth MAC
 } big_profile_t;
 
 typedef enum {

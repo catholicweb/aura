@@ -89,23 +89,40 @@ menu "Audio Bridge"
         bool "Enable Auracast output (dry run until the BLE backend exists)"
         default n
     config AB_AURACAST_NAME
-        string "Broadcast name"
+        string "Broadcast name (4-31 characters)"
         default "Aura"
-        depends on AB_AURACAST_ENABLED
     config AB_AURACAST_LANG
         string "Language (ISO 639-3)"
         default "eng"
-        depends on AB_AURACAST_ENABLED
+    config AB_AURACAST_JBL_COMPANY_ID
+        hex "Manufacturer data company ID that JBL receivers look for (Harman = 0x0057)"
+        default 0x0057
+    config AB_AURACAST_JBL_ZERO_BYTES
+        int "Zero bytes before the tag in the Harman manufacturer data"
+        range 0 32
+        default 16
+    config AB_AURACAST_JBL_TAG
+        hex "Final 2 bytes of the Harman manufacturer data, written high byte first"
+        default 0xDFFD
+        help
+            0xDFFD was tested by others on a JBL Go 4. It may differ on other models, so try
+            other values here if the Flip 7 does not show the broadcast.
     config AB_AURACAST_LONG_RANGE_BIG
         bool "Also start a second, long-range BIG (\"<name> Far\")"
         default n
         depends on AB_AURACAST_ENABLED
     choice AB_LC3_BACKEND
         prompt "LC3 encoder backend"
-        default AB_LC3_NONE
+        default AB_LC3_ESP_AUDIO_CODEC
+        config AB_LC3_ESP_AUDIO_CODEC
+            bool "Espressif esp_audio_codec (SIMD-optimized on the S31)"
         config AB_LC3_NONE
             bool "None (encoder not available yet)"
         config AB_LC3_LIBLC3
             bool "liblc3 (needs a component providing lc3.h)"
     endchoice
+    config AB_LC3_CORE
+        int "CPU core for LC3 encoding (the SIMD core of the S31 is core 1)"
+        range 0 1
+        default 1
 endmenu

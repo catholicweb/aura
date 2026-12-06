@@ -12,15 +12,19 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "auracast_adv.h"
+#include "esp_mac.h"
 #include "lc3_enc.h"
 
 static const char *TAG = "auracast";
+static int s_next_big;
 
 typedef struct {
     big_profile_t prof;
     audio_source_t *src;
     lc3_enc_t *enc;
     int reader;
+    int big_idx;
 } big_ctx_t;
 
 // ---- BLE backend (TODO on the board) ----------------------------------------
@@ -30,7 +34,28 @@ static esp_err_t backend_start(const big_ctx_t *c)
     //       Public Broadcast Announcement (0x1856), Broadcast Name; periodic adv with BASE
     //       (codec LC3, sample rate, frame duration, octets, language, Program_Info);
     //       create BIG with c->prof (rtn, max transport latency, phy, encryption, PD).
-    (void)c;
+    uint8_t mac[6] = { 0 };
+    esp_read_mac(mac, ESP_MAC_BT);
+    uint32_t id = c->prof.broadcast_id ? c->prof.broadcast_id
+                                       : auracast_broadcast_id(mac, (uint8_t)c->big_idx);
+    const auracast_adv_cfg_t ac = {
+        .jbl_compat = c->prof.jbl_compat,
+        .company_id = CONFIG_AB_AURACAST_JBL_COMPANY_ID,
+        .zero_bytes = CONFIG_AB_AURACAST_JBL_ZERO_BYTES,
+        .tail = CONFIG_AB_AURACAST_JBL_TAG,
+        .appearance = true,
+    };
+    uint8_t adv[255], base[255];
+    size_t adv_n = auracast_build_ext_adv(&c->prof, id, &ac, adv, sizeof(adv));
+    size_t base_n = auracast_build_base(&c->prof, base, sizeof(base));
+    if (!adv_n || !base_n) {
+        ESP_LOGE(TAG, "'%s': cannot build advertising data", c->prof.name);
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_LOGI(TAG, "'%s': broadcast id 0x%06x, ext adv %u bytes, BASE %u bytes", c->prof.name,
+             (unsigned)id, (unsigned)adv_n, (unsigned)base_n);
+    ESP_LOG_BUFFER_HEX_LEVEL(TAG, adv, adv_n, ESP_LOG_INFO);   // compare with test/host output
+    // TODO: hand adv (extended advertising) and the BASE to ESP-BLE-AUDIO / ESP-BLE-ISO.
     ESP_LOGW(TAG, "BLE backend not implemented: encoding only, nothing is transmitted");
     return ESP_ERR_NOT_SUPPORTED;
 }
@@ -98,6 +123,7 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
     if (!c) return ESP_ERR_NO_MEM;
     c->prof = *profile;
     c->src = src;
+    c->big_idx = s_next_big++;
 
     lc3_enc_cfg_t ec = {
         .sample_rate = profile->sample_rate,
@@ -117,7 +143,8 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
         return ESP_ERR_NO_MEM;
     }
     backend_start(c);   // failure is tolerated: dry run
-    if (xTaskCreate(big_task, "big", 6144, c, 9, NULL) != pdPASS) {
+    // The LC3 encoder may use SIMD routines, which only exist on core 1 of the S31.
+    if (xTaskCreatePinnedToCore(big_task, "big", 6144, c, 9, NULL, CONFIG_AB_LC3_CORE) != pdPASS) {
         lc3_enc_destroy(c->enc);
         free(c);
         return ESP_ERR_NO_MEM;

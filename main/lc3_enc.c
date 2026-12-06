@@ -6,7 +6,73 @@
 #include <stdlib.h>
 #include "sdkconfig.h"
 
-#if CONFIG_AB_LC3_LIBLC3
+#if CONFIG_AB_LC3_ESP_AUDIO_CODEC
+// Espressif esp_audio_codec: LC3 with SIMD optimizations on the S31. The SIMD routines only run on
+// core 1, so the task calling lc3_enc_encode() must be pinned there (out_auracast.c does it).
+// Written from the component docs; the config field names are unverified until the first build.
+#include <stdbool.h>
+#include "esp_audio_enc.h"
+#include "esp_audio_enc_default.h"
+#include "esp_lc3_enc.h"
+
+struct lc3_enc {
+    esp_audio_enc_handle_t h;
+    int in_size;    // bytes of PCM per frame
+    int out_size;
+};
+
+esp_err_t lc3_enc_create(const lc3_enc_cfg_t *cfg, lc3_enc_t **out)
+{
+    static bool registered;
+    if (!registered) {
+        if (esp_audio_enc_register_default() != ESP_AUDIO_ERR_OK) return ESP_FAIL;
+        registered = true;
+    }
+    struct lc3_enc *e = calloc(1, sizeof(*e));
+    if (!e) return ESP_ERR_NO_MEM;
+
+    esp_lc3_enc_config_t lc = {
+        .sample_rate = cfg->sample_rate,
+        .bits_per_sample = 16,
+        .channel = 1,
+        .frame_dms = cfg->frame_us / 100,   // 75 or 100 (decimilliseconds)
+        .nbyte = cfg->octets_per_frame,
+        .is_cbr = true,
+        .len_prefixed = false,
+    };
+    esp_audio_enc_config_t ec = { .type = ESP_AUDIO_TYPE_LC3, .cfg = &lc, .cfg_sz = sizeof(lc) };
+    if (esp_audio_enc_open(&ec, &e->h) != ESP_AUDIO_ERR_OK) {
+        free(e);
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_audio_enc_get_frame_size(e->h, &e->in_size, &e->out_size);
+    *out = e;
+    return ESP_OK;
+}
+
+size_t lc3_enc_frame_samples(const lc3_enc_t *e)
+{
+    return (size_t)e->in_size / sizeof(int16_t);
+}
+
+esp_err_t lc3_enc_encode(lc3_enc_t *e, const int16_t *pcm, uint8_t *out, size_t out_cap,
+                         size_t *out_len)
+{
+    esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)pcm, .len = (uint32_t)e->in_size };
+    esp_audio_enc_out_frame_t o = { .buffer = out, .len = (uint32_t)out_cap };
+    if (esp_audio_enc_process(e->h, &in, &o) != ESP_AUDIO_ERR_OK) return ESP_FAIL;
+    *out_len = o.encoded_bytes;
+    return ESP_OK;
+}
+
+void lc3_enc_destroy(lc3_enc_t *e)
+{
+    if (!e) return;
+    esp_audio_enc_close(e->h);
+    free(e);
+}
+
+#elif CONFIG_AB_LC3_LIBLC3
 #include "lc3.h"
 
 struct lc3_enc {

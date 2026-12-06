@@ -71,7 +71,7 @@ static esp_err_t mic_start(audio_source_t *s)
         }
     }
     m->run = true;
-    if (xTaskCreate(cap_task, "mic_cap", 4096, m, 10, NULL) != pdPASS) {
+    if (xTaskCreatePinnedToCore(cap_task, "mic_cap", 4096, m, 10, NULL, 0) != pdPASS) {   // core 0: LC3/SIMD uses core 1
         m->run = false;
         i2s_channel_disable(m->rx);
         return ESP_ERR_NO_MEM;
