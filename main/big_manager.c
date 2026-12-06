@@ -28,6 +28,12 @@ esp_err_t big_manager_start(void)
     esp_err_t first_err = ESP_ERR_NOT_FOUND;
     for (size_t i = 0; i < n; i++) {
         char msg[64];
+        if ((int)i >= out_auracast_max_bigs()) {
+            ESP_LOGW(TAG, "BIG %u '%s' skipped: the Bluetooth stack supports %d BIG(s) "
+                          "(CONFIG_BT_NIMBLE_ISO_BIG, max 2 on NimBLE)",
+                     (unsigned)i, list[i].name, out_auracast_max_bigs());
+            continue;
+        }
         if (!big_profile_validate(&list[i], msg, sizeof(msg))) {
             ESP_LOGW(TAG, "BIG %u '%s' invalid: %s", (unsigned)i, list[i].name, msg);
             continue;
@@ -49,5 +55,7 @@ esp_err_t big_manager_start(void)
             first_err = s;
         }
     }
-    return started ? ESP_OK : first_err;
+    if (!started) return first_err;
+    // Phase 2: all sources exist, now bring up advertising + BIG + encoder tasks.
+    return out_auracast_go();
 }

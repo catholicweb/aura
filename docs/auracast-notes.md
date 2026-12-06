@@ -1,6 +1,6 @@
 # Auracast: estado y lo que queda por hacer en la placa
 
-Estado: `out_auracast.c` codifica LC3, mide tiempos y ya genera (y registra en el log) los datos de anuncio que necesita el JBL. Falta entregarlos a la pila BLE (`backend_start` / `backend_send`).
+Estado: `out_auracast.c` codifica LC3 y ya está conectado a la pila LE Audio del ESP-IDF 6.1 (BAP Broadcast Source sobre NimBLE): anuncio extendido con los datos de Harman, anuncio periódico con el BASE de la pila, BIG con un BIS por perfil y envío de cada SDU. **Escrito contra los headers del IDF v6.1.1 pero sin compilar ni probar en la placa** (ver sección 2).
 
 ## 1. Lo que necesita el JBL para ver el stream
 Los receptores JBL en modo Auracast (botón Auracast pulsado sin estar reproduciendo) solo se unen a broadcasts cuyo anuncio incluye **datos de fabricante de Harman**:
@@ -12,9 +12,15 @@ Los receptores JBL en modo Auracast (botón Auracast pulsado sin estar reproduci
 - Código: `main/auracast_adv.c` (comprobado en PC: `test/host/run.sh`).
 
 ## 2. Pila BLE (ESP-IDF v6.1, S31)
-- ESP-IDF v6.1 incluye **ESP-BLE-ISO** y **ESP-BLE-AUDIO** (`components/bt/esp_ble_audio`), con BAP Broadcast Source y PBP. Parte de la lógica de perfiles viene precompilada.
-- Trabajo pendiente: leer los ejemplos de LE Audio del IDF y rellenar `backend_start()` / `backend_send()`: anuncio extendido (con los datos de `auracast_build_ext_adv`), anuncio periódico con el BASE (`auracast_build_base` sirve para contrastar), BIG con un BIS y envío de cada SDU.
-- Comprobar cuántos BIG/BIS admite a la vez y si se pueden fijar RTN, latencia máxima, PHY y presentation delay.
+Implementado en `main/ble_host.c` (arranque de NimBLE + anuncio extendido/periódico) y `main/out_auracast.c` (BAP). Se ha seguido el ejemplo oficial `examples/bluetooth/esp_ble_audio/bap/broadcast_source` (hay una variante `sdkconfig.defaults.esp32s31`).
+- Orden de arranque (como el ejemplo): controlador + host NimBLE → `esp_ble_audio_common_init` → crear un `broadcast_source` por BIG (`out_auracast_start`) → `esp_ble_audio_common_start` → por BIG: anuncio extendido + periódico, `broadcast_adv_add`, `broadcast_source_start` (`out_auracast_go`).
+- Un BIG = un broadcast source con un subgrupo y un BIS mono, tramas sin enmarcar, empaquetado secuencial. La configuración LC3 y el QoS (PHY, RTN, latencia máx., presentation delay) salen del `big_profile_t`; los metadatos llevan contexto Media, idioma y nombre del programa.
+- El anuncio extendido sigue saliendo de `auracast_adv.c` (con los datos de Harman); el BASE del anuncio periódico lo genera la pila y se compara en el log con el de `auracast_build_base`.
+- **NimBLE admite como máximo 2 BIG** (`CONFIG_BT_NIMBLE_ISO_BIG`). `big_manager` ignora los perfiles que sobren.
+- Los SDU se envían desde la tarea del codificador (core 1) con `esp_ble_audio_bap_stream_send`; el ritmo lo marca el anillo de captura. No hay aún sincronía con el reloj Bluetooth: el log mostrará SDU descartados ("dropped") de vez en cuando. El ejemplo del IDF lo resuelve con `CONFIG_EXAMPLE_AUDIO_TX_TIMESTAMP` + `esp_ble_audio_bap_stream_get_tx_sync()`: siguiente paso.
+- `tx_power_dbm` del perfil solo se aplica al anuncio, no a los paquetes del BIS.
+- QoS de los presets (RTN, latencia, PD) sin validar: si el controlador rechaza el BIG, subir RTN/PD (el set BAP 48_1_1 estándar usa RTN 4, 15 ms, PD 40 ms).
+- Sin comprobar: que el S31 acepte los dos BIG a la vez, y que el JBL se una con un BIS sin asignación de canal (mono); si no, añadir `FRONT_LEFT|FRONT_RIGHT` en `build_codec_cfg`.
 
 ## 3. Aceleración por hardware del S31
 Usado ya:

@@ -86,8 +86,14 @@ menu "Audio Bridge"
         default 16
         depends on AB_MIC_ENABLED
     config AB_AURACAST_ENABLED
-        bool "Enable Auracast output (dry run until the BLE backend exists)"
+        bool "Enable Auracast output (BAP Broadcast Source over ESP-BLE-AUDIO)"
         default n
+    config AB_AURACAST_DRY_RUN
+        bool "Keep encoding LC3 even if the BLE side fails (no transmission)"
+        default n
+        depends on AB_AURACAST_ENABLED
+        help
+            Useful to measure encoder timing without a working radio setup.
     config AB_AURACAST_NAME
         string "Broadcast name (4-31 characters)"
         default "Aura"
