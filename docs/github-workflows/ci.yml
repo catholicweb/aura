@@ -1,0 +1,35 @@
+# PROPOSED workflow. Move it by hand to .github/workflows/ci.yml
+# (the assistant's token cannot write to .github/).
+#
+# Builds on every push to main and on every PR, WITHOUT publishing anything.
+# Releases stay tag-driven (release.yml), so the board only updates on purpose.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s31
+          path: .
+      - name: Check image fits in the OTA slot
+        run: |
+          SIZE=$(stat -c %s build/audio_bridge.bin)
+          LIMIT=$(awk -F'[ ,]+' '/^ota_0/{print $5}' partitions.csv)
+          echo "firmware.bin: $SIZE bytes (slot: $((LIMIT)))"
+          [ "$SIZE" -lt "$((LIMIT))" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: build/audio_bridge.bin
+          retention-days: 14

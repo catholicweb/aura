@@ -1,12 +1,12 @@
 # TODO — pasos que faltan
 
-Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Todo lo demás pendiente.
+Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fase 1 preparada sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
 
 ## Fase 1 — Validar la base (antes de seguir)
 - [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
-- [ ] Confirmar tamaño de flash y ajustar `partitions.csv`
-- [ ] Confirmar que `esp-idf-ci-action` con `v6.1` + `esp32s31` compila en GitHub Actions
-- [ ] Primer ciclo completo: flash por USB → tag `v0.1.0` → la board se actualiza a `v0.1.1`
+- [~] Confirmar tamaño de flash y ajustar `partitions.csv` (hay 4 MB por defecto y `partitions-8mb.csv`; falta `esptool flash_id` y confirmar offsets del bootloader en el S31)
+- [~] Confirmar que `esp-idf-ci-action` con `v6.1` + `esp32s31` compila en GitHub Actions (propuesto `docs/github-workflows/ci.yml`: moverlo a `.github/workflows/` a mano)
+- [~] Primer ciclo completo: flash por USB → tag `v0.1.0` → la board se actualiza a `v0.1.1` (`scripts/release.sh` listo; falta la placa)
 
 ## Fase 2 — Captura de audio
 - [ ] Driver del micro integrado (I2S/PDM), 48 kHz mono

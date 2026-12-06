@@ -1,0 +1,10 @@
+# Copy to sdkconfig.local (git-ignored) and fill in. Never commit the real file.
+CONFIG_AB_WIFI_SSID="your-ssid"
+CONFIG_AB_WIFI_PASS="your-pass"
+
+# While developing over USB, avoid being overwritten by the latest release:
+# CONFIG_AB_OTA_ENABLED=n
+
+# If your board has 8 MB of flash (check with: esptool flash_id):
+# CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8mb.csv"
+# CONFIG_PARTITION_TABLE_FILENAME="partitions-8mb.csv"
