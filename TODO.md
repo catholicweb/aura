@@ -1,6 +1,6 @@
 # TODO — pasos que faltan
 
-Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-2 preparadas sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
+Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-3 preparadas sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
 
 ## Fase 1 — Validar la base (antes de seguir)
 - [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
@@ -14,10 +14,10 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-2 preparadas sin
 - [ ] Medir latencia de captura (el log da una estimación teórica `cap latency`, ~15 ms con los valores por defecto; falta medirla de verdad con la placa)
 
 ## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
-- [ ] Ver qué encoder LC3 ofrece el stack del S31 (ESP-ADF / esp_audio_codec); si no hay, portar liblc3
-- [ ] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source)
-- [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla?
-- [ ] Averiguar qué necesita el JBL para reconocerlo (broadcast name, metadatos PBP, "provider" personalizado)
+- [~] Ver qué encoder LC3 ofrece el stack del S31 (ESP-ADF / esp_audio_codec); si no hay, portar liblc3 (wrapper `lc3_enc.c` listo con backend `liblc3`; falta el componente y ver qué ofrece el S31)
+- [~] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source) (hecho: fuente → LC3 con tiempos en `out_auracast.c`, en "dry run"; falta el backend BLE/ISO, ver `docs/auracast-notes.md`)
+- [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla? (plan de pruebas en `docs/auracast-notes.md`)
+- [ ] Averiguar qué necesita el JBL para reconocerlo (broadcast name, metadatos PBP, "provider" personalizado) (hipótesis a verificar en `docs/auracast-notes.md`)
 - [ ] Fijar versión de ESP-IDF (LE Audio está en preview)
 
 ## Fase 4 — Perfiles de BIG

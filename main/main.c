@@ -1,9 +1,11 @@
 #include "audio_in.h"
+#include "out_auracast.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "nvs_flash.h"
 #include "ota_github.h"
+#include "sdkconfig.h"
 #include "wifi.h"
 
 static const char *TAG = "main";
@@ -40,5 +42,11 @@ void app_main(void)
     // Audio must never block OTA: only log if capture is unavailable.
     esp_err_t a = audio_in_start();
     if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
-    // TODO: LC3/Auracast, USB, DSP, BLE config...
+#if CONFIG_AB_AURACAST_ENABLED
+    if (a == ESP_OK) {
+        esp_err_t b = out_auracast_start_default(audio_in_get(0));
+        if (b != ESP_OK) ESP_LOGW(TAG, "auracast not running: %s", esp_err_to_name(b));
+    }
+#endif
+    // TODO: USB, DSP, BLE config...
 }

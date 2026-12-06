@@ -62,4 +62,23 @@ menu "Audio Bridge"
         range 8 16
         default 16
         depends on AB_MIC_ENABLED
+    config AB_AURACAST_ENABLED
+        bool "Enable Auracast output (dry run until the BLE backend exists)"
+        default n
+    config AB_AURACAST_NAME
+        string "Broadcast name"
+        default "Aura"
+        depends on AB_AURACAST_ENABLED
+    config AB_AURACAST_LANG
+        string "Language (ISO 639-3)"
+        default "eng"
+        depends on AB_AURACAST_ENABLED
+    choice AB_LC3_BACKEND
+        prompt "LC3 encoder backend"
+        default AB_LC3_NONE
+        config AB_LC3_NONE
+            bool "None (encoder not available yet)"
+        config AB_LC3_LIBLC3
+            bool "liblc3 (needs a component providing lc3.h)"
+    endchoice
 endmenu
