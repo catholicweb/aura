@@ -304,6 +304,13 @@ static void big_task(void *arg)
 {
     big_ctx_t *c = arg;
     const size_t n = lc3_enc_frame_samples(c->enc);
+    const size_t expect_n = (size_t)((uint64_t)c->prof.sample_rate * c->prof.frame_us / 1000000u);
+    if (n != expect_n)
+        ESP_LOGE(TAG, "'%s': LC3 encoder wants %u samples/frame but %u Hz x %u us = %u",
+                 c->prof.name, (unsigned)n, (unsigned)c->prof.sample_rate,
+                 (unsigned)c->prof.frame_us, (unsigned)expect_n);
+    else
+        ESP_LOGI(TAG, "'%s': encoder frame = %u samples", c->prof.name, (unsigned)n);
     int16_t *pcm = malloc(n * sizeof(int16_t));
     uint8_t *sdu = malloc(c->prof.octets_per_frame);
     if (!pcm || !sdu) {
@@ -316,13 +323,19 @@ static void big_task(void *arg)
     const bool dry = false;
 #endif
 
-    uint32_t frames = 0, errors = 0;
+    uint32_t frames = 0, errors = 0, paced = 0;
     int64_t enc_us_sum = 0, enc_us_max = 0, t_log = esp_timer_get_time();
+    // Send schedule: the BIG carries exactly one SDU per frame_us. Anything faster only piles up
+    // in the controller queue (IsoFlowCtrl[queued=...] growing, then IsoTxNowNoMem).
+    int64_t next_due = 0;
+    int64_t t_rate = esp_timer_get_time();
+    uint64_t smp_last = (uint64_t)c->src->samples_in;
     for (;;) {
         // The capture ring paces this loop (one frame of PCM every frame_us).
         size_t have = 0;
         while (have < n) have += audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
         if (!c->streaming && !dry) {
+            next_due = 0;
             // Nobody to send to yet: drop the audio, but say what we are waiting for.
             if (esp_timer_get_time() - t_log >= 5000000) {
                 ESP_LOGI(TAG, "'%s': %s", c->prof.name,
@@ -332,6 +345,18 @@ static void big_task(void *arg)
                 t_log = esp_timer_get_time();
             }
             continue;
+        }
+
+        if (!dry) {
+            // Never submit more than one SDU per frame_us (half a frame of jitter allowed).
+            int64_t now = esp_timer_get_time();
+            const int64_t fu = c->prof.frame_us;
+            if (next_due == 0 || now > next_due + 4 * fu) next_due = now;   // start / after a stall
+            if (now < next_due - fu / 2) {
+                paced++;
+                continue;
+            }
+            next_due += fu;
         }
 
         size_t len = 0;
@@ -361,6 +386,24 @@ static void big_task(void *arg)
                          c->prof.name, (unsigned)c->send_fail, esp_err_to_name(c->last_err),
                          (unsigned)c->last_err, (unsigned)esp_get_free_heap_size(),
                          (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            {
+                int64_t tn = esp_timer_get_time();
+                uint64_t smp = (uint64_t)c->src->samples_in;
+                unsigned hz = tn > t_rate
+                                  ? (unsigned)((smp - smp_last) * 1000000ULL / (uint64_t)(tn - t_rate))
+                                  : 0;
+                ESP_LOGI(TAG, "'%s': capture delivers %u samples/s (BIG expects %u), "
+                              "pacing skipped %u frames",
+                         c->prof.name, hz, (unsigned)c->prof.sample_rate, (unsigned)paced);
+                if (hz > c->prof.sample_rate + c->prof.sample_rate / 10)
+                    ESP_LOGE(TAG, "capture runs faster than real time (%u vs %u Hz): check the I2S/"
+                                  "codec rate and slot setup; frames are skipped to keep the BIG "
+                                  "queue bounded, so the audio will be wrong",
+                             hz, (unsigned)c->prof.sample_rate);
+                smp_last = smp;
+                t_rate = tn;
+                paced = 0;
+            }
             frames = errors = 0;
             c->last_err = ESP_OK;
             c->send_ok = c->send_fail = 0;
