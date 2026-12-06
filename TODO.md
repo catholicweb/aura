@@ -1,6 +1,6 @@
 # TODO — pasos que faltan
 
-Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fase 1 preparada sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
+Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-2 preparadas sin placa. `[~]` = escrito pero sin verificar en hardware/CI.
 
 ## Fase 1 — Validar la base (antes de seguir)
 - [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
@@ -9,9 +9,9 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fase 1 preparada sin pla
 - [~] Primer ciclo completo: flash por USB → tag `v0.1.0` → la board se actualiza a `v0.1.1` (`scripts/release.sh` listo; falta la placa)
 
 ## Fase 2 — Captura de audio
-- [ ] Driver del micro integrado (I2S/PDM), 48 kHz mono
-- [ ] Abstracción `audio_in` (fuente → ring buffer) para añadir más micros por otros pines
-- [ ] Medir latencia de captura
+- [~] Driver del micro integrado (I2S/PDM), 48 kHz mono (`mic_i2s.c`; faltan tipo de micro y pines: `AB_MIC_*` en Kconfig/sdkconfig.local)
+- [~] Abstracción `audio_in` (fuente → ring buffer) para añadir más micros por otros pines (`audio_in.c`, `audio_source_read()`; fuente de tono 440 Hz con `AB_AUDIO_TEST_TONE` para probar sin micro)
+- [ ] Medir latencia de captura (el log da una estimación teórica `cap latency`, ~15 ms con los valores por defecto; falta medirla de verdad con la placa)
 
 ## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
 - [ ] Ver qué encoder LC3 ofrece el stack del S31 (ESP-ADF / esp_audio_codec); si no hay, portar liblc3

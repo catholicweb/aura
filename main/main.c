@@ -1,3 +1,4 @@
+#include "audio_in.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -35,5 +36,9 @@ void app_main(void)
     }
 
     ota_github_start();
-    // TODO: audio pipeline, BLE config, outputs...
+
+    // Audio must never block OTA: only log if capture is unavailable.
+    esp_err_t a = audio_in_start();
+    if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
+    // TODO: LC3/Auracast, USB, DSP, BLE config...
 }

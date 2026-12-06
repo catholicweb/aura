@@ -14,4 +14,52 @@ menu "Audio Bridge"
     config AB_OTA_INTERVAL_MIN
         int "Update check interval (minutes)"
         default 15
+    config AB_AUDIO_SAMPLE_RATE
+        int "Capture sample rate (Hz)"
+        default 48000
+    config AB_AUDIO_FRAME_MS
+        int "Capture chunk size (ms)"
+        default 10
+    config AB_AUDIO_RING_MS
+        int "Ring buffer per source (ms)"
+        default 200
+    config AB_AUDIO_LEVEL_LOG
+        bool "Log level / ring fill / overruns every 5 s"
+        default y
+    config AB_AUDIO_TEST_TONE
+        bool "Add a 440 Hz test-tone source (no hardware needed)"
+        default n
+    config AB_MIC_ENABLED
+        bool "Enable on-board microphone"
+        default y
+    choice AB_MIC_TYPE
+        prompt "Microphone type"
+        default AB_MIC_TYPE_I2S
+        depends on AB_MIC_ENABLED
+        config AB_MIC_TYPE_I2S
+            bool "I2S MEMS (e.g. INMP441, 32-bit slot)"
+        config AB_MIC_TYPE_PDM
+            bool "PDM MEMS"
+    endchoice
+    config AB_MIC_PIN_CLK
+        int "Mic CLK pin (I2S: BCLK, PDM: CLK), -1 = unset"
+        default -1
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_WS
+        int "Mic WS pin (I2S only), -1 = unset"
+        default -1
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_DIN
+        int "Mic data pin, -1 = unset"
+        default -1
+        depends on AB_MIC_ENABLED
+    config AB_MIC_RIGHT_CHANNEL
+        bool "I2S mic is on the right slot (L/R pin high)"
+        default n
+        depends on AB_MIC_ENABLED
+    config AB_MIC_I2S_RSHIFT
+        int "I2S 32-bit slot to int16 right shift (16 = top bits, lower = more gain)"
+        range 8 16
+        default 16
+        depends on AB_MIC_ENABLED
 endmenu
