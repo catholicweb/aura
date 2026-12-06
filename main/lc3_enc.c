@@ -37,10 +37,12 @@ esp_err_t lc3_enc_create(const lc3_enc_cfg_t *cfg, lc3_enc_t **out)
         .channel = 1,
         .frame_dms = cfg->frame_us / 100,   // 75 or 100 (decimilliseconds)
         .nbyte = cfg->octets_per_frame,
-        .is_cbr = true,
-        .len_prefixed = false,
     };
-    esp_audio_enc_config_t ec = { .type = ESP_AUDIO_TYPE_LC3, .cfg = &lc, .cfg_sz = sizeof(lc) };
+    esp_audio_enc_config_t ec = {
+        .type = ESP_AUDIO_TYPE_LC3,
+        .cfg = &lc,
+        .cfg_sz = sizeof(lc),
+    };
     if (esp_audio_enc_open(&ec, &e->h) != ESP_AUDIO_ERR_OK) {
         free(e);
         return ESP_ERR_INVALID_ARG;
