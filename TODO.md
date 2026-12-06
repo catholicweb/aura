@@ -14,10 +14,12 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Medir latencia de captura (el log da una estimación teórica `cap latency`, ~15 ms con los valores por defecto; falta medirla de verdad con la placa)
 
 ## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
-- [~] Ver qué encoder LC3 ofrece el stack del S31 (ESP-ADF / esp_audio_codec); si no hay, portar liblc3 (wrapper `lc3_enc.c` listo con backend `liblc3`; falta el componente y ver qué ofrece el S31)
+- [~] Encoder LC3: `esp_audio_codec` (SIMD del S31) como backend por defecto en `lc3_enc.c`, sin compilar; liblc3 queda como alternativa; la tarea de codificación va fijada al core 1, que es el del SIMD
 - [~] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source) (hecho: fuente → LC3 con tiempos en `out_auracast.c`, en "dry run"; falta el backend BLE/ISO, ver `docs/auracast-notes.md`)
 - [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla? (plan de pruebas en `docs/auracast-notes.md`)
-- [ ] Averiguar qué necesita el JBL para reconocerlo (broadcast name, metadatos PBP, "provider" personalizado) (hipótesis a verificar en `docs/auracast-notes.md`)
+- [~] Averiguar qué necesita el JBL para reconocerlo: datos de fabricante de Harman (company ID 87 = 0x0057, 16 bytes a cero + DF FD) en el anuncio extendido; ya generados y comprobados en PC (`auracast_adv.c`, `test/host/run.sh`). Terceros lo han probado solo con un JBL Go 4: falta probar con el Flip 7 (ver `docs/auracast-notes.md`)
+- [ ] Remuestreo con el ASRC por hardware (`esp_asrc` ~1.0.x, modo AUTO) cuando la fuente y el BIG no coincidan (p. ej. 48 → 24 kHz)
+- [ ] Sincronizar el I2S con el reloj Bluetooth (hardware del S31) para evitar deriva entre captura e ISO: falta ver la API del IDF 6.1
 - [ ] Fijar versión de ESP-IDF (LE Audio está en preview)
 
 ## Fase 4 — Perfiles de BIG
@@ -28,7 +30,7 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Medir latencia extremo a extremo de cada preset
 
 ## Fase 5 — Salida USB
-- [ ] Dispositivo USB Audio Class (UAC2) con la menor latencia posible (OJO con la placa: el USB-C Serial/JTAG no sirve; el USB-A va al OTG pero como host; ver `docs/auracast-notes.md`)
+- [ ] Anfitrión USB (clase de audio, UAC) que envía el audio al USB-C del Flip 7 con la menor latencia posible (el USB-A de la placa va al OTG como host, justo lo que hace falta; falta ver qué formatos acepta el Flip 7)
 - [ ] Ajustar tamaños de buffer/paquete; medir latencia como monitor de escenario
 - [ ] Reloj/ASRC entre USB y captura (usar el ASRC por hardware del S31)
 

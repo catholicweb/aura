@@ -10,6 +10,7 @@ void big_profile_preset(big_preset_t preset, const char *name, const char *lang,
     out->source_index = 0;
     out->sample_rate = 48000;
     out->tx_power_dbm = 127;
+    out->jbl_compat = true;   // harmless for other receivers, required by JBL ones
     switch (preset) {
     case BIG_PRESET_LONG_RANGE:
         out->frame_us = 10000;
@@ -49,7 +50,7 @@ bool big_profile_validate(const big_profile_t *p, char *err, size_t cap)
     } while (0)
 
     size_t nl = strnlen(p->name, sizeof(p->name));
-    if (nl == 0 || nl >= sizeof(p->name)) FAIL("name must be 1-31 characters");
+    if (nl < 4 || nl >= sizeof(p->name)) FAIL("name must be 4-31 characters");
     if (strnlen(p->language, sizeof(p->language)) != 3) FAIL("language must be 3 letters (ISO 639-3)");
     for (int i = 0; i < 3; i++)
         if (!islower((unsigned char)p->language[i])) FAIL("language must be lowercase letters");

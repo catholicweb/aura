@@ -44,7 +44,7 @@ static esp_err_t tone_start(audio_source_t *s)
 {
     tone_t *t = s->ctx;
     t->run = true;
-    return xTaskCreate(tone_task, "tone", 4096, t, 10, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    return xTaskCreatePinnedToCore(tone_task, "tone", 4096, t, 10, NULL, 0) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 static void tone_stop(audio_source_t *s)
