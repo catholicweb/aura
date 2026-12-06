@@ -4,12 +4,12 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 
 ## Fase 1 — Validar la base (antes de seguir)
 - [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
-- [~] Confirmar tamaño de flash y ajustar `partitions.csv` (hay 4 MB por defecto y `partitions-8mb.csv`; falta `esptool flash_id` y confirmar offsets del bootloader en el S31)
-- [~] Confirmar que `esp-idf-ci-action` con `v6.1` + `esp32s31` compila en GitHub Actions (propuesto `docs/github-workflows/ci.yml`: moverlo a `.github/workflows/` a mano)
-- [~] Primer ciclo completo: flash por USB → tag `v0.1.0` → la board se actualiza a `v0.1.1` (`scripts/release.sh` listo; falta la placa)
+- [x] Confirmar tamaño de flash y ajustar `partitions.csv` (la placa trae 16 MB: dos slots OTA de 4 MB; falta confirmar offsets del bootloader en el primer build)
+- [~] Confirmar que `esp-idf-ci-action` con `v6.1` + `esp32s31` compila en GitHub Actions (workflow nuevo en `docs/github-workflows/release.yml`: pegarlo en `.github/workflows/release.yml`)
+- [~] Primer ciclo completo: flash por USB → merge a `main` → la placa se actualiza sola a `0.1.N` (despliegue automático en cada merge; las ramas solo compilan; falta pegar el workflow y probarlo con la placa)
 
 ## Fase 2 — Captura de audio
-- [~] Driver del micro integrado (I2S/PDM), 48 kHz mono (`mic_i2s.c`; faltan tipo de micro y pines: `AB_MIC_*` en Kconfig/sdkconfig.local)
+- [~] Driver del micro integrado, 48 kHz mono: micro analógico de la placa tras el códec ES8311 (I2S + I2C; pines por defecto en Kconfig, sacados de una config comunitaria de esta placa: contrastar con el esquemático; `mic_i2s.c` + `codec_es8311.c`, sin compilar ni probar)
 - [~] Abstracción `audio_in` (fuente → ring buffer) para añadir más micros por otros pines (`audio_in.c`, `audio_source_read()`; fuente de tono 440 Hz con `AB_AUDIO_TEST_TONE` para probar sin micro)
 - [ ] Medir latencia de captura (el log da una estimación teórica `cap latency`, ~15 ms con los valores por defecto; falta medirla de verdad con la placa)
 
@@ -28,7 +28,7 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Medir latencia extremo a extremo de cada preset
 
 ## Fase 5 — Salida USB
-- [ ] Dispositivo USB Audio Class (UAC2) con la menor latencia posible
+- [ ] Dispositivo USB Audio Class (UAC2) con la menor latencia posible (OJO con la placa: el USB-C Serial/JTAG no sirve; el USB-A va al OTG pero como host; ver `docs/auracast-notes.md`)
 - [ ] Ajustar tamaños de buffer/paquete; medir latencia como monitor de escenario
 - [ ] Reloj/ASRC entre USB y captura (usar el ASRC por hardware del S31)
 
@@ -54,7 +54,7 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Asumir 1–3 s de retardo (no usar en monitor de escenario)
 
 ## Fase 9 — Red y robustez
-- [ ] Ethernet (si el hardware lo permite) con fallback a WiFi
+- [ ] Ethernet (la placa tiene RJ45 gigabit, PHY por RGMII) con fallback a WiFi
 - [ ] Firmar imágenes (signed app images) para aceptar solo builds propios
 - [ ] Watchdogs, logs y recuperación si falla un sink
 - [ ] Separar el código en componentes: `audio_in`, `dsp`, `translate_gemini`, `out_usb`, `out_auracast`, `ble_config`, `ota_github`

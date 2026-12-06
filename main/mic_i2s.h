@@ -9,6 +9,11 @@ typedef struct {
     int pin_din;          // data in. -1 = unset
     bool pdm;             // PDM MEMS instead of I2S MEMS
     bool right_channel;   // I2S mic wired to the right slot (L/R pin high)
+    bool es8311;          // mic behind an ES8311 codec: needs MCLK + I2C setup
+    int pin_mclk;         // -1 = unused
+    int i2c_sda, i2c_scl; // codec control bus
+    int codec_addr;       // esp_codec_dev style 8-bit address
+    int gain_db;          // codec mic gain
     int rshift;           // I2S 32-bit slot -> int16: right shift (16 = top 16 bits)
     uint32_t sample_rate;
     uint32_t frame_ms;    // capture chunk size

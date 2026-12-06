@@ -1,20 +1,23 @@
 # esp32-audio-bridge (aura)
 
-ESP32-S31 audio transmitter (USB + Auracast). Stage 1: self-updating from GitHub Releases.
+ESP32-S31 audio transmitter (USB + Auracast) on the ESP32-S31-Function-CoreBoard-1. Self-updating from GitHub Releases.
 Roadmap and status: see `TODO.md`.
 
-## First setup
-1. The repo must be public; `CONFIG_AB_OTA_REPO` in `sdkconfig.defaults` points to `catholicweb/aura`.
-2. `cp sdkconfig.local.example sdkconfig.local` (git-ignored) and set WiFi credentials.
-3. Check the flash size (`esptool flash_id`). `partitions.csv` assumes 4 MB; for 8 MB see the hint in `sdkconfig.local.example` (`partitions-8mb.csv`).
-4. `idf.py set-target esp32s31 && idf.py build flash monitor` (once, over USB).
+## Board
+- ESP32-S31-WROOM-3: 16 MB flash, 16 MB PSRAM, Wi-Fi 6, Bluetooth 5.4 (LE audio capable), gigabit Ethernet (RJ45).
+- Onboard analog mic -> ES8311 codec (I2S audio + I2C control). Default pins in Kconfig: MCLK 52, BCLK 53, DIN 54, WS 55, I2C SDA 51 / SCL 50 (taken from a community config for this board; check against the schematic).
+- USB-C "USB Serial/JTAG" and USB-C to UART for flashing/console; the USB-A port is the OTG HS port wired as a host.
 
-## Releases (tag-driven)
-- `scripts/release.sh` (or `git tag vX.Y.Z && git push --tags`) triggers `release.yml`, which builds and publishes `firmware.bin` + `manifest.json`.
-- The board checks every 15 min (`CONFIG_AB_OTA_INTERVAL_MIN`), downloads newer versions, reboots, and rolls back if the new image gets no network.
-- Pushes to `main` do NOT reach the board. `docs/github-workflows/ci.yml` is a proposed build-only check for every push/PR (move it to `.github/workflows/`).
+## First setup (once, over USB)
+1. `cp sdkconfig.local.example sdkconfig.local` (git-ignored) and set the WiFi credentials.
+2. `idf.py set-target esp32s31 && idf.py build flash monitor`.
+
+## Deploy flow
+- Work on branches. A pull request builds the firmware (nothing is published).
+- Merging to `main` publishes release `v0.1.<run number>` and the board installs it within `CONFIG_AB_OTA_INTERVAL_MIN` (15 min). Docs-only changes do not redeploy.
+- The workflow lives in `.github/workflows/release.yml`; the reference copy is `docs/github-workflows/release.yml`.
+- Safety net: a new image that gets no network in 60 s is rolled back, and a version that was rolled back is not installed again. Audio health is not checked yet.
 
 ## Notes
-- Local builds are `0.0.0-dev` and will be replaced by the first release. Set `CONFIG_AB_OTA_ENABLED=n` in `sdkconfig.local` while developing.
-- Rollback only validates network connectivity, not audio. Another reason to release by tag, not on every push.
+- Local builds are `0.0.0-dev`. Set `CONFIG_AB_OTA_ENABLED=n` in `sdkconfig.local` while developing over USB so it is not overwritten.
 - Next hardening step: signed app images so only your builds are accepted.

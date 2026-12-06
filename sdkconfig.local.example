@@ -5,14 +5,6 @@ CONFIG_AB_WIFI_PASS="your-pass"
 # While developing over USB, avoid being overwritten by the latest release:
 # CONFIG_AB_OTA_ENABLED=n
 
-# Microphone pins (unknown until the board is at hand; -1 = skip the mic).
-# CONFIG_AB_MIC_TYPE_PDM=y   # default is I2S
-# CONFIG_AB_MIC_PIN_CLK=-1
-# CONFIG_AB_MIC_PIN_WS=-1
-# CONFIG_AB_MIC_PIN_DIN=-1
-# No mic yet? Generate a 440 Hz tone to exercise the pipeline:
+# The on-board mic (ES8311) and its default pins are already the Kconfig defaults.
+# Exercise the pipeline with a 440 Hz tone instead of the mic:
 # CONFIG_AB_AUDIO_TEST_TONE=y
-
-# If your board has 8 MB of flash (check with: esptool flash_id):
-# CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8mb.csv"
-# CONFIG_PARTITION_TABLE_FILENAME="partitions-8mb.csv"

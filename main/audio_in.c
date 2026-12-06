@@ -141,6 +141,16 @@ esp_err_t audio_in_start(void)
         .pdm = false,
 #endif
         .right_channel = CONFIG_AB_MIC_RIGHT_CHANNEL,
+        .pin_mclk = CONFIG_AB_MIC_PIN_MCLK,
+        .i2c_sda = CONFIG_AB_MIC_CODEC_I2C_SDA,
+        .i2c_scl = CONFIG_AB_MIC_CODEC_I2C_SCL,
+        .codec_addr = CONFIG_AB_MIC_CODEC_I2C_ADDR,
+        .gain_db = CONFIG_AB_MIC_CODEC_GAIN_DB,
+#if CONFIG_AB_MIC_TYPE_ES8311
+        .es8311 = true,
+#else
+        .es8311 = false,
+#endif
         .rshift = CONFIG_AB_MIC_I2S_RSHIFT,
         .sample_rate = rate,
         .frame_ms = frame_ms,

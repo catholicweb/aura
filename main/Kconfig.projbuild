@@ -34,8 +34,10 @@ menu "Audio Bridge"
         default y
     choice AB_MIC_TYPE
         prompt "Microphone type"
-        default AB_MIC_TYPE_I2S
+        default AB_MIC_TYPE_ES8311
         depends on AB_MIC_ENABLED
+        config AB_MIC_TYPE_ES8311
+            bool "ES8311 codec + on-board analog mic (ESP32-S31-Function-CoreBoard-1)"
         config AB_MIC_TYPE_I2S
             bool "I2S MEMS (e.g. INMP441, 32-bit slot)"
         config AB_MIC_TYPE_PDM
@@ -43,15 +45,36 @@ menu "Audio Bridge"
     endchoice
     config AB_MIC_PIN_CLK
         int "Mic CLK pin (I2S: BCLK, PDM: CLK), -1 = unset"
-        default -1
+        default 53
         depends on AB_MIC_ENABLED
     config AB_MIC_PIN_WS
         int "Mic WS pin (I2S only), -1 = unset"
-        default -1
+        default 55
         depends on AB_MIC_ENABLED
     config AB_MIC_PIN_DIN
         int "Mic data pin, -1 = unset"
-        default -1
+        default 54
+        depends on AB_MIC_ENABLED
+    config AB_MIC_PIN_MCLK
+        int "Mic MCLK pin (the ES8311 needs it), -1 = unused"
+        default 52
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_SDA
+        int "Codec I2C SDA pin (ES8311)"
+        default 51
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_SCL
+        int "Codec I2C SCL pin (ES8311)"
+        default 50
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_I2C_ADDR
+        hex "Codec I2C address, esp_codec_dev style (0x30 = 7-bit 0x18)"
+        default 0x30
+        depends on AB_MIC_ENABLED
+    config AB_MIC_CODEC_GAIN_DB
+        int "ES8311 mic gain (dB)"
+        range 0 42
+        default 24
         depends on AB_MIC_ENABLED
     config AB_MIC_RIGHT_CHANNEL
         bool "I2S mic is on the right slot (L/R pin high)"

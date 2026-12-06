@@ -2,6 +2,7 @@
 // Written against the ESP-IDF 5.x channel API (driver/i2s_std.h, driver/i2s_pdm.h).
 // NOT verified on the ESP32-S31 yet: PDM gpio_cfg field names and DMA limits may need tweaks.
 #include "mic_i2s.h"
+#include "codec_es8311.h"
 #include <stdlib.h>
 #include <string.h>
 #include "driver/i2s_std.h"
@@ -61,6 +62,14 @@ static esp_err_t mic_start(audio_source_t *s)
     mic_t *m = s->ctx;
     esp_err_t e = i2s_channel_enable(m->rx);
     if (e != ESP_OK) return e;
+    if (m->cfg.es8311) {   // MCLK is running now: configure the codec
+        e = codec_es8311_start(m->cfg.i2c_sda, m->cfg.i2c_scl, m->cfg.codec_addr,
+                               m->cfg.sample_rate, m->cfg.gain_db);
+        if (e != ESP_OK) {
+            i2s_channel_disable(m->rx);
+            return e;
+        }
+    }
     m->run = true;
     if (xTaskCreate(cap_task, "mic_cap", 4096, m, 10, NULL) != pdPASS) {
         m->run = false;
@@ -96,7 +105,7 @@ esp_err_t mic_i2s_create(const mic_i2s_cfg_t *cfg, audio_source_t **out)
     m->pcm = malloc(m->frames * sizeof(int16_t));
     if (!m->raw || !m->pcm) goto nomem;
 
-    esp_err_t err = audio_source_init(&m->src, cfg->pdm ? "mic-pdm" : "mic-i2s", cfg->sample_rate,
+    esp_err_t err = audio_source_init(&m->src, cfg->pdm ? "mic-pdm" : (cfg->es8311 ? "mic-es8311" : "mic-i2s"), cfg->sample_rate,
                                       cfg->ring_ms, &s_ops, m);
     if (err != ESP_OK) goto fail;
     m->src.capture_latency_us = (cfg->frame_ms + DMA_FRAME_MS) * 1000;
@@ -128,7 +137,7 @@ esp_err_t mic_i2s_create(const mic_i2s_cfg_t *cfg, audio_source_t **out)
             .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(cfg->sample_rate),
             .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO),
             .gpio_cfg = {
-                .mclk = I2S_GPIO_UNUSED,
+                .mclk = cfg->pin_mclk >= 0 ? cfg->pin_mclk : I2S_GPIO_UNUSED,
                 .bclk = cfg->pin_clk,
                 .ws = cfg->pin_ws,
                 .dout = I2S_GPIO_UNUSED,
