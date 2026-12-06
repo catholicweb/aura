@@ -1,0 +1,65 @@
+# TODO — pasos que faltan
+
+Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Todo lo demás pendiente.
+
+## Fase 1 — Validar la base (antes de seguir)
+- [ ] Compilar con ESP-IDF 6.1 en el S31 y corregir lo que falle (nombres de componentes, headers)
+- [ ] Confirmar tamaño de flash y ajustar `partitions.csv`
+- [ ] Confirmar que `esp-idf-ci-action` con `v6.1` + `esp32s31` compila en GitHub Actions
+- [ ] Primer ciclo completo: flash por USB → tag `v0.1.0` → la board se actualiza a `v0.1.1`
+
+## Fase 2 — Captura de audio
+- [ ] Driver del micro integrado (I2S/PDM), 48 kHz mono
+- [ ] Abstracción `audio_in` (fuente → ring buffer) para añadir más micros por otros pines
+- [ ] Medir latencia de captura
+
+## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
+- [ ] Ver qué encoder LC3 ofrece el stack del S31 (ESP-ADF / esp_audio_codec); si no hay, portar liblc3
+- [ ] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source)
+- [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla?
+- [ ] Averiguar qué necesita el JBL para reconocerlo (broadcast name, metadatos PBP, "provider" personalizado)
+- [ ] Fijar versión de ESP-IDF (LE Audio está en preview)
+
+## Fase 4 — Perfiles de BIG
+- [ ] Estructura de config por BIG: nombre, idioma, códec (24/48 kHz, 7,5/10 ms), octetos/frame, retransmisiones, latencia máx., presentation delay, clave
+- [ ] Preset **baja latencia** (2M PHY, 7,5 ms, pocas retransmisiones)
+- [ ] Preset **largo alcance** (más retransmisiones, 10 ms, más potencia TX; Coded PHY solo si los altavoces lo reciben)
+- [ ] Varios BIG simultáneos; guardar en NVS
+- [ ] Medir latencia extremo a extremo de cada preset
+
+## Fase 5 — Salida USB
+- [ ] Dispositivo USB Audio Class (UAC2) con la menor latencia posible
+- [ ] Ajustar tamaños de buffer/paquete; medir latencia como monitor de escenario
+- [ ] Reloj/ASRC entre USB y captura (usar el ASRC por hardware del S31)
+
+## Fase 6 — Procesado (DSP)
+- [ ] Grafo fuente → procesado → sinks
+- [ ] Ganancia/volumen, HPF, EQ paramétrico simple, limitador
+- [ ] Parámetros editables en caliente (sin cortes de audio)
+
+## Fase 7 — Configuración por Bluetooth + web
+- [ ] Servicio GATT propio: característica de config (JSON/CBOR) + estado por notificaciones
+- [ ] Definir el esquema de parámetros (versionado)
+- [ ] Emparejamiento/seguridad (evitar que cualquiera cambie la config)
+- [ ] Web en `/web` publicada en GitHub Pages (HTTPS) con Web Bluetooth
+- [ ] Provisioning de WiFi desde la web (quitar credenciales de `sdkconfig.local`)
+- [ ] Nota: iOS Safari no soporta Web Bluetooth (usar Bluefy o similar)
+- [ ] Probar coexistencia GATT + Auracast + WiFi
+
+## Fase 8 — Traducción con Gemini Live
+- [ ] Cliente WebSocket TLS contra la API de Gemini Live (PCM 16 kHz de ida, audio de vuelta)
+- [ ] Reconexión, gestión de errores y de la API key (no commitear; guardar en NVS)
+- [ ] Salida traducida a un BIG/idioma propio
+- [ ] Opción de activar/desactivar y elegir idioma desde la web
+- [ ] Asumir 1–3 s de retardo (no usar en monitor de escenario)
+
+## Fase 9 — Red y robustez
+- [ ] Ethernet (si el hardware lo permite) con fallback a WiFi
+- [ ] Firmar imágenes (signed app images) para aceptar solo builds propios
+- [ ] Watchdogs, logs y recuperación si falla un sink
+- [ ] Separar el código en componentes: `audio_in`, `dsp`, `translate_gemini`, `out_usb`, `out_auracast`, `ble_config`, `ota_github`
+
+## Fase 10 — Extras
+- [ ] Más micros por otros pines (mezcla/selección)
+- [ ] Medidores de nivel en la web
+- [ ] Documentar el montaje en escenario

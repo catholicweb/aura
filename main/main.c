@@ -1,0 +1,39 @@
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "nvs_flash.h"
+#include "ota_github.h"
+#include "wifi.h"
+
+static const char *TAG = "main";
+
+void app_main(void)
+{
+    esp_err_t r = nvs_flash_init();
+    if (r == ESP_ERR_NVS_NO_FREE_PAGES || r == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        r = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(r);
+
+    ESP_LOGI(TAG, "audio_bridge v%s", esp_app_get_description()->version);
+    ESP_ERROR_CHECK(net_start());
+    bool online = net_wait_ip(60000);
+
+    // Rollback guard: a freshly OTA'd image must get an IP within 60 s,
+    // otherwise the bootloader returns to the previous working image.
+    esp_ota_img_states_t st;
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    if (esp_ota_get_state_partition(p, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+        if (online) {
+            esp_ota_mark_app_valid_cancel_rollback();
+            ESP_LOGI(TAG, "new image confirmed");
+        } else {
+            ESP_LOGE(TAG, "no network on new image, rolling back");
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+        }
+    }
+
+    ota_github_start();
+    // TODO: audio pipeline, BLE config, outputs...
+}

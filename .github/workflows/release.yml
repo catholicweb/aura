@@ -1,0 +1,31 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version from tag
+        run: echo "${GITHUB_REF_NAME#v}" > version.txt
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s31
+          path: .
+      - name: Manifest
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          cp build/audio_bridge.bin firmware.bin
+          printf '{"version":"%s","url":"https://github.com/%s/releases/download/%s/firmware.bin"}\n' \
+            "$VER" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > manifest.json
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            firmware.bin
+            manifest.json

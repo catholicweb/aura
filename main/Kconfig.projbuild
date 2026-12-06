@@ -1,0 +1,17 @@
+menu "Audio Bridge"
+    config AB_WIFI_SSID
+        string "WiFi SSID"
+        default ""
+    config AB_WIFI_PASS
+        string "WiFi password"
+        default ""
+    config AB_OTA_ENABLED
+        bool "Enable GitHub OTA"
+        default y
+    config AB_OTA_REPO
+        string "GitHub repo (owner/name)"
+        default "OWNER/REPO"
+    config AB_OTA_INTERVAL_MIN
+        int "Update check interval (minutes)"
+        default 15
+endmenu
