@@ -44,10 +44,17 @@ void app_main(void)
     esp_err_t a = audio_in_start();
     if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
 #if CONFIG_AB_AURACAST_ENABLED
-    if (a == ESP_OK) {
+    if (a != ESP_OK) {
+        ESP_LOGW(TAG, "Auracast: NOT started (no audio capture)");
+    } else {
+        ESP_LOGI(TAG, "Auracast: starting...");
         esp_err_t b = big_manager_start();
-        if (b != ESP_OK) ESP_LOGW(TAG, "auracast not running: %s", esp_err_to_name(b));
+        if (b != ESP_OK) ESP_LOGE(TAG, "Auracast: NOT running: %s", esp_err_to_name(b));
+        else ESP_LOGI(TAG, "Auracast: started (see 'auracast' log lines for per-BIG state)");
     }
+#else
+    ESP_LOGW(TAG, "Auracast: DISABLED. Set CONFIG_AB_AURACAST_ENABLED=y (idf.py menuconfig > Audio Bridge, "
+                  "or sdkconfig.local + delete sdkconfig) and rebuild");
 #endif
     // TODO: USB, DSP, BLE config...
 }

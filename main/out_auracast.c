@@ -269,6 +269,9 @@ static esp_err_t backend_go(big_ctx_t *c)
         ESP_LOGE(TAG, "'%s': broadcast_source_start: %s", c->prof.name, esp_err_to_name(e));
         return e;
     }
+    ESP_LOGI(TAG, "'%s': ON AIR (adv set %u, %u Hz, %u us frames, %u B/frame, rtn %u)",
+             c->prof.name, c->adv_handle, (unsigned)c->prof.sample_rate, (unsigned)c->prof.frame_us,
+             (unsigned)c->prof.octets_per_frame, (unsigned)c->prof.rtn);
     return ESP_OK;
 }
 
@@ -302,7 +305,17 @@ static void big_task(void *arg)
         // The capture ring paces this loop (one frame of PCM every frame_us).
         size_t have = 0;
         while (have < n) have += audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
-        if (!c->streaming && !dry) continue;   // nobody to send to yet: drop the audio
+        if (!c->streaming && !dry) {
+            // Nobody to send to yet: drop the audio, but say what we are waiting for.
+            if (esp_timer_get_time() - t_log >= 5000000) {
+                ESP_LOGI(TAG, "'%s': %s", c->prof.name,
+                         c->source_ready
+                             ? "on air, no receiver streaming yet (speaker in Auracast receive mode?)"
+                             : "BLE source not running (see earlier errors)");
+                t_log = esp_timer_get_time();
+            }
+            continue;
+        }
 
         size_t len = 0;
         int64_t t0 = esp_timer_get_time();
@@ -419,5 +432,7 @@ esp_err_t out_auracast_go(void)
         c->started = true;
         live++;
     }
+    ESP_LOGI(TAG, "%d BIG(s) running (BLE %s)", live,
+             e == ESP_OK ? "audio layer started" : "NOT started, dry run");
     return live ? ESP_OK : ESP_FAIL;
 }

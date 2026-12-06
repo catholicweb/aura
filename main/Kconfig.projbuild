@@ -87,7 +87,7 @@ menu "Audio Bridge"
         depends on AB_MIC_ENABLED
     config AB_AURACAST_ENABLED
         bool "Enable Auracast output (BAP Broadcast Source over ESP-BLE-AUDIO)"
-        default n
+        default y
     config AB_AURACAST_DRY_RUN
         bool "Keep encoding LC3 even if the BLE side fails (no transmission)"
         default n
