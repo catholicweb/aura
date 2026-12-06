@@ -82,7 +82,8 @@ static void check_once(void)
         .event_handler = on_http,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 15000,
-        .buffer_size = 4096,   // GitHub redirect URLs are long
+        .buffer_size = 4096,      // GitHub response headers are large
+        .buffer_size_tx = 4096,   // the redirect request carries GitHub's long signed URL (default 512 -> "Out of buffer")
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     esp_err_t err = esp_http_client_perform(c);
@@ -122,6 +123,7 @@ static void check_once(void)
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 30000,
         .buffer_size = 4096,
+        .buffer_size_tx = 4096,   // same redirect to release-assets.githubusercontent.com
         .keep_alive_enable = true,
     };
     esp_https_ota_config_t ota = { .http_config = &http };
