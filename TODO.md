@@ -15,18 +15,18 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 
 ## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
 - [~] Encoder LC3: `esp_audio_codec` (SIMD del S31) como backend por defecto en `lc3_enc.c`, sin compilar; liblc3 queda como alternativa; la tarea de codificación va fijada al core 1, que es el del SIMD
-- [~] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source) (hecho: fuente → LC3 con tiempos en `out_auracast.c`, en "dry run"; falta el backend BLE/ISO, ver `docs/auracast-notes.md`)
+- [~] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source) (hecho: fuente → LC3 → BAP Broadcast Source sobre NimBLE en `out_auracast.c` + `ble_host.c`, siguiendo el ejemplo del IDF 6.1; sin compilar ni probar en la placa, ver `docs/auracast-notes.md`)
 - [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla? (plan de pruebas en `docs/auracast-notes.md`)
 - [~] Averiguar qué necesita el JBL para reconocerlo: datos de fabricante de Harman (company ID 87 = 0x0057, 16 bytes a cero + DF FD) en el anuncio extendido; ya generados y comprobados en PC (`auracast_adv.c`, `test/host/run.sh`). Terceros lo han probado solo con un JBL Go 4: falta probar con el Flip 7 (ver `docs/auracast-notes.md`)
 - [ ] Remuestreo con el ASRC por hardware (`esp_asrc` ~1.0.x, modo AUTO) cuando la fuente y el BIG no coincidan (p. ej. 48 → 24 kHz)
-- [ ] Sincronizar el I2S con el reloj Bluetooth (hardware del S31) para evitar deriva entre captura e ISO: falta ver la API del IDF 6.1
-- [ ] Fijar versión de ESP-IDF (LE Audio está en preview)
+- [ ] Sincronizar el I2S con el reloj Bluetooth (hardware del S31) para evitar deriva entre captura e ISO: el ejemplo del IDF usa `CONFIG_EXAMPLE_AUDIO_TX_TIMESTAMP`, `esp_ble_audio_bap_stream_send_ts()` y `esp_ble_audio_bap_stream_get_tx_sync()` (LE Read ISO TX Sync); falta adaptarlo
+- [ ] Fijar versión de ESP-IDF (LE Audio está en preview): el código se ha escrito contra v6.1.1
 
 ## Fase 4 — Perfiles de BIG
 - [~] Estructura de config por BIG: nombre, idioma, códec (24/48 kHz, 7,5/10 ms), octetos/frame, retransmisiones, latencia máx., presentation delay, clave
 - [~] Preset **baja latencia** (2M PHY, 7,5 ms, pocas retransmisiones)
 - [~] Preset **largo alcance** (más retransmisiones, 10 ms, más potencia TX; Coded PHY solo si los altavoces lo reciben)
-- [~] Varios BIG simultáneos; guardar en NVS (`big_manager.c`, `big_store.c`; cada BIG lee de su propio reader del `audio_in`; falta saber cuántos BIG admite el controlador del S31)
+- [~] Varios BIG simultáneos; guardar en NVS (`big_manager.c`, `big_store.c`; cada BIG lee de su propio reader del `audio_in`; NimBLE admite como máximo 2 BIG, `big_manager` ignora el resto; falta comprobar que el controlador del S31 los acepte a la vez)
 - [ ] Medir latencia extremo a extremo de cada preset
 
 ## Fase 5 — Salida USB

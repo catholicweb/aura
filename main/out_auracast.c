@@ -1,23 +1,34 @@
-// Auracast (LE Audio broadcast source) output.
+// Auracast (LE Audio broadcast source) output: audio source -> LC3 -> BIS.
 //
-// DONE here: audio source -> LC3 frames, paced by the capture ring, with timing stats.
-// STUBBED: backend_start()/backend_send(): extended + periodic advertising with the BASE,
-// Public Broadcast Announcement, BIG creation and ISO data path. They need the S31's
-// LE Audio API, which is unknown until we can build against ESP-IDF 6.1 (see
-// docs/auracast-notes.md).
+// Uses the ESP-IDF v6.1 ESP-BLE-AUDIO BAP Broadcast Source (see
+// examples/bluetooth/esp_ble_audio/bap/broadcast_source). One BIG = one BAP broadcast source
+// with one subgroup and one BIS (mono). The extended advertising payload comes from
+// auracast_adv.c (it carries the Harman manufacturer data JBL receivers look for); the BASE
+// in the periodic advertising comes from the stack itself.
 #include "out_auracast.h"
 #include <stdlib.h>
 #include <string.h>
+#include "auracast_adv.h"
+#include "ble_host.h"
+#include "esp_ble_audio_bap_api.h"
+#include "esp_ble_audio_codec_api.h"
+#include "esp_ble_audio_common_api.h"
+#include "esp_ble_audio_defs.h"
+#include "esp_ble_audio_lc3_defs.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "auracast_adv.h"
-#include "esp_mac.h"
 #include "lc3_enc.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "auracast";
-static int s_next_big;
+
+#define MAX_BIGS CONFIG_BT_BAP_BROADCAST_SRC_COUNT
+#define LTV_CODEC_FREQ 0x01
+#define LTV_CODEC_DURATION 0x02
+#define LTV_CODEC_FRAME_LEN 0x04
 
 typedef struct {
     big_profile_t prof;
@@ -25,15 +36,186 @@ typedef struct {
     lc3_enc_t *enc;
     int reader;
     int big_idx;
+    uint8_t adv_handle;
+
+    // BAP objects. The stack keeps pointers into these, so they live as long as the BIG.
+    esp_ble_audio_bap_stream_t stream;
+    esp_ble_audio_bap_broadcast_source_t *source;
+    esp_ble_audio_codec_cfg_t codec_cfg;
+    esp_ble_audio_bap_qos_cfg_t qos;
+    uint8_t cfg_data[16];
+    uint8_t cfg_meta[64];
+
+    volatile bool streaming;   // set by the stream callbacks (BT host task)
+    bool source_ready;
+    bool started;
+    uint16_t seq;
+    uint32_t send_ok, send_fail;
 } big_ctx_t;
 
-// ---- BLE backend (TODO on the board) ----------------------------------------
-static esp_err_t backend_start(const big_ctx_t *c)
+static big_ctx_t *s_bigs[BIG_MAX];
+static int s_nbigs;
+static int s_next_big;
+static bool s_cb_registered;
+
+// ---- parameter mapping ------------------------------------------------------
+static bool freq_code(uint32_t hz, uint8_t *code)
 {
-    // TODO: set up advertising set: Broadcast Audio Announcement (0x1852) with Broadcast_ID,
-    //       Public Broadcast Announcement (0x1856), Broadcast Name; periodic adv with BASE
-    //       (codec LC3, sample rate, frame duration, octets, language, Program_Info);
-    //       create BIG with c->prof (rtn, max transport latency, phy, encryption, PD).
+    switch (hz) {
+    case 16000: *code = ESP_BLE_AUDIO_CODEC_CFG_FREQ_16KHZ; return true;
+    case 24000: *code = ESP_BLE_AUDIO_CODEC_CFG_FREQ_24KHZ; return true;
+    case 32000: *code = ESP_BLE_AUDIO_CODEC_CFG_FREQ_32KHZ; return true;
+    case 48000: *code = ESP_BLE_AUDIO_CODEC_CFG_FREQ_48KHZ; return true;
+    default: return false;
+    }
+}
+
+static esp_err_t build_codec_cfg(big_ctx_t *c)
+{
+    const big_profile_t *p = &c->prof;
+    uint8_t fs;
+    if (!freq_code(p->sample_rate, &fs)) return ESP_ERR_INVALID_ARG;
+    uint8_t fd = p->frame_us == 7500 ? ESP_BLE_AUDIO_CODEC_CFG_DURATION_7_5
+                                     : ESP_BLE_AUDIO_CODEC_CFG_DURATION_10;
+    // Codec_Specific_Configuration LTVs. No channel allocation: a BIS without one is mono,
+    // which the speaker plays on all its drivers.
+    const uint8_t data[] = {
+        2, LTV_CODEC_FREQ, fs,
+        2, LTV_CODEC_DURATION, fd,
+        3, LTV_CODEC_FRAME_LEN, (uint8_t)p->octets_per_frame, (uint8_t)(p->octets_per_frame >> 8),
+    };
+    memcpy(c->cfg_data, data, sizeof(data));
+
+    // Metadata LTVs: streaming context = Media, language, program info = name.
+    size_t m = 0, nl = strnlen(p->name, sizeof(p->name));
+    if (nl > 31) nl = 31;
+    c->cfg_meta[m++] = 3; c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_STREAM_CONTEXT;
+    c->cfg_meta[m++] = (uint8_t)ESP_BLE_AUDIO_CONTEXT_TYPE_MEDIA;
+    c->cfg_meta[m++] = (uint8_t)(ESP_BLE_AUDIO_CONTEXT_TYPE_MEDIA >> 8);
+    c->cfg_meta[m++] = 4; c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_LANG;
+    memcpy(&c->cfg_meta[m], p->language, 3); m += 3;
+    c->cfg_meta[m++] = (uint8_t)(nl + 1); c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_PROGRAM_INFO;
+    memcpy(&c->cfg_meta[m], p->name, nl); m += nl;
+    if (m > CONFIG_BT_AUDIO_CODEC_CFG_MAX_METADATA_SIZE) {
+        ESP_LOGE(TAG, "metadata %u B exceeds BT_AUDIO_CODEC_CFG_MAX_METADATA_SIZE", (unsigned)m);
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    memset(&c->codec_cfg, 0, sizeof(c->codec_cfg));
+    c->codec_cfg.id = ESP_BLE_ISO_CODING_FORMAT_LC3;
+    c->codec_cfg.path_id = ESP_BLE_ISO_DATA_PATH_HCI;
+    c->codec_cfg.data = c->cfg_data;
+    c->codec_cfg.data_len = sizeof(data);
+    c->codec_cfg.meta = c->cfg_meta;
+    c->codec_cfg.meta_len = m;
+
+    uint8_t phy = p->phy == BIG_PHY_CODED ? ESP_BLE_AUDIO_BAP_QOS_CFG_CODED
+                  : p->phy == BIG_PHY_1M  ? ESP_BLE_AUDIO_BAP_QOS_CFG_1M
+                                          : ESP_BLE_AUDIO_BAP_QOS_CFG_2M;
+    c->qos = ESP_BLE_AUDIO_BAP_QOS_CFG(p->frame_us, ESP_BLE_AUDIO_BAP_QOS_CFG_FRAMING_UNFRAMED, phy,
+                                       p->octets_per_frame, p->rtn, p->max_transport_latency_ms,
+                                       p->presentation_delay_us);
+    return ESP_OK;
+}
+
+// ---- BAP callbacks (run in the Bluetooth host context) ----------------------
+static big_ctx_t *ctx_of(const esp_ble_audio_bap_stream_t *s)
+{
+    for (int i = 0; i < s_nbigs; i++)
+        if (&s_bigs[i]->stream == s) return s_bigs[i];
+    return NULL;
+}
+
+static void stream_started_cb(esp_ble_audio_bap_stream_t *stream)
+{
+    big_ctx_t *c = ctx_of(stream);
+    if (!c) return;
+    c->seq = 0;
+    c->streaming = true;
+    ESP_LOGI(TAG, "'%s': BIS streaming (sdu %u, interval %u us)", c->prof.name,
+             stream->qos ? stream->qos->sdu : 0, stream->qos ? (unsigned)stream->qos->interval : 0);
+}
+
+static void stream_stopped_cb(esp_ble_audio_bap_stream_t *stream, uint8_t reason)
+{
+    big_ctx_t *c = ctx_of(stream);
+    if (!c) return;
+    c->streaming = false;
+    ESP_LOGW(TAG, "'%s': BIS stopped, reason 0x%02x", c->prof.name, reason);
+}
+
+static void stream_disconnected_cb(esp_ble_audio_bap_stream_t *stream, uint8_t reason)
+{
+    big_ctx_t *c = ctx_of(stream);
+    if (!c) return;
+    c->streaming = false;
+    ESP_LOGW(TAG, "'%s': ISO disconnected, reason 0x%02x", c->prof.name, reason);
+}
+
+static esp_ble_audio_bap_stream_ops_t s_stream_ops = {
+    .started = stream_started_cb,
+    .stopped = stream_stopped_cb,
+    .disconnected = stream_disconnected_cb,
+};
+
+static void source_started_cb(esp_ble_audio_bap_broadcast_source_t *source)
+{
+    ESP_LOGI(TAG, "broadcast source started");
+}
+
+static void source_stopped_cb(esp_ble_audio_bap_broadcast_source_t *source, uint8_t reason)
+{
+    ESP_LOGW(TAG, "broadcast source stopped, reason 0x%02x", reason);
+}
+
+static esp_ble_audio_bap_broadcast_source_cb_t s_source_cb = {
+    .started = source_started_cb,
+    .stopped = source_stopped_cb,
+};
+
+// ---- BLE backend --------------------------------------------------------------
+// Phase 1: create the BAP broadcast source (no radio activity yet).
+static esp_err_t backend_create(big_ctx_t *c)
+{
+    esp_err_t e = ble_host_start();
+    if (e != ESP_OK) return e;
+
+    if (!s_cb_registered) {
+        e = esp_ble_audio_bap_broadcast_source_register_cb(&s_source_cb);
+        if (e != ESP_OK) return e;
+        s_cb_registered = true;
+    }
+    if ((e = build_codec_cfg(c)) != ESP_OK) return e;
+
+    esp_ble_audio_bap_broadcast_source_stream_param_t sp = {
+        .stream = &c->stream, .data = NULL, .data_len = 0,
+    };
+    esp_ble_audio_bap_broadcast_source_subgroup_param_t gp = {
+        .params_count = 1, .params = &sp, .codec_cfg = &c->codec_cfg,
+    };
+    esp_ble_audio_bap_broadcast_source_param_t cp = {
+        .params_count = 1, .params = &gp, .qos = &c->qos,
+        .packing = ESP_BLE_ISO_PACKING_SEQUENTIAL,
+        .encryption = c->prof.encrypted,
+    };
+    if (c->prof.encrypted) {
+        size_t n = strnlen(c->prof.code, 16);
+        if (n == 0) return ESP_ERR_INVALID_ARG;
+        memcpy(cp.broadcast_code, c->prof.code, n);   // zero-padded: struct is zero-initialised
+    }
+    esp_ble_audio_bap_stream_cb_register(&c->stream, &s_stream_ops);
+    e = esp_ble_audio_bap_broadcast_source_create(&cp, &c->source);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "'%s': broadcast_source_create: %s", c->prof.name, esp_err_to_name(e));
+        return e;
+    }
+    c->source_ready = true;
+    return ESP_OK;
+}
+
+// Phase 2: advertising (extended + periodic with the BASE), then start the BIG.
+static esp_err_t backend_go(big_ctx_t *c)
+{
     uint8_t mac[6] = { 0 };
     esp_read_mac(mac, ESP_MAC_BT);
     uint32_t id = c->prof.broadcast_id ? c->prof.broadcast_id
@@ -45,26 +227,56 @@ static esp_err_t backend_start(const big_ctx_t *c)
         .tail = CONFIG_AB_AURACAST_JBL_TAG,
         .appearance = true,
     };
-    uint8_t adv[255], base[255];
+    uint8_t adv[255];
     size_t adv_n = auracast_build_ext_adv(&c->prof, id, &ac, adv, sizeof(adv));
-    size_t base_n = auracast_build_base(&c->prof, base, sizeof(base));
-    if (!adv_n || !base_n) {
-        ESP_LOGE(TAG, "'%s': cannot build advertising data", c->prof.name);
+    if (!adv_n) {
+        ESP_LOGE(TAG, "'%s': cannot build extended advertising data", c->prof.name);
         return ESP_ERR_INVALID_ARG;
     }
-    ESP_LOGI(TAG, "'%s': broadcast id 0x%06x, ext adv %u bytes, BASE %u bytes", c->prof.name,
-             (unsigned)id, (unsigned)adv_n, (unsigned)base_n);
-    ESP_LOG_BUFFER_HEX_LEVEL(TAG, adv, adv_n, ESP_LOG_INFO);   // compare with test/host output
-    // TODO: hand adv (extended advertising) and the BASE to ESP-BLE-AUDIO / ESP-BLE-ISO.
-    ESP_LOGW(TAG, "BLE backend not implemented: encoding only, nothing is transmitted");
-    return ESP_ERR_NOT_SUPPORTED;
+
+    // BASE from the stack: [0]=AD len, [1]=0x16, then UUID 0x1851 + BASE (see the IDF example).
+    NET_BUF_SIMPLE_DEFINE(base_buf, 160);
+    esp_err_t e = esp_ble_audio_bap_broadcast_source_get_base(c->source, &base_buf);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "'%s': get_base: %s", c->prof.name, esp_err_to_name(e));
+        return e;
+    }
+    uint8_t per[170];
+    if (base_buf.len + 2 > sizeof(per)) return ESP_ERR_INVALID_SIZE;
+    per[0] = (uint8_t)(1 + base_buf.len);
+    per[1] = 0x16;   // service data, 16-bit UUID
+    memcpy(&per[2], base_buf.data, base_buf.len);
+    size_t per_n = 2 + base_buf.len;
+
+    // Cross-check against our own BASE builder (useful when a receiver does not like it).
+    uint8_t own[255];
+    size_t own_n = auracast_build_base(&c->prof, own, sizeof(own));
+    ESP_LOGI(TAG, "'%s': broadcast id 0x%06x, ext adv %u B, BASE %u B (own builder: %u B)",
+             c->prof.name, (unsigned)id, (unsigned)adv_n, (unsigned)per_n, (unsigned)own_n);
+    ESP_LOG_BUFFER_HEX_LEVEL(TAG, adv, adv_n, ESP_LOG_INFO);
+    ESP_LOG_BUFFER_HEX_LEVEL(TAG, per, per_n, ESP_LOG_INFO);
+
+    e = ble_host_adv_start(c->adv_handle, (uint8_t)c->big_idx, adv, adv_n, per, per_n,
+                           c->prof.tx_power_dbm);
+    if (e != ESP_OK) return e;
+
+    esp_ble_audio_bap_broadcast_adv_info_t info = { .adv_handle = c->adv_handle };
+    if ((e = esp_ble_audio_bap_broadcast_adv_add(&info)) != ESP_OK) {
+        ESP_LOGE(TAG, "'%s': broadcast_adv_add: %s", c->prof.name, esp_err_to_name(e));
+        return e;
+    }
+    if ((e = esp_ble_audio_bap_broadcast_source_start(c->source, c->adv_handle)) != ESP_OK) {
+        ESP_LOGE(TAG, "'%s': broadcast_source_start: %s", c->prof.name, esp_err_to_name(e));
+        return e;
+    }
+    return ESP_OK;
 }
 
-static esp_err_t backend_send(const big_ctx_t *c, const uint8_t *sdu, size_t len, uint32_t seq)
+static esp_err_t backend_send(big_ctx_t *c, const uint8_t *sdu, size_t len)
 {
-    // TODO: ISO data path write for the BIS (timestamp = seq * frame_us once synced).
-    (void)c; (void)sdu; (void)len; (void)seq;
-    return ESP_ERR_NOT_SUPPORTED;
+    esp_err_t e = esp_ble_audio_bap_stream_send(&c->stream, sdu, (uint16_t)len, c->seq);
+    c->seq++;
+    return e;
 }
 
 // ---- Encoder task -----------------------------------------------------------
@@ -78,42 +290,59 @@ static void big_task(void *arg)
         ESP_LOGE(TAG, "no memory");
         vTaskDelete(NULL);
     }
+#ifdef CONFIG_AB_AURACAST_DRY_RUN
+    const bool dry = !c->source_ready;
+#else
+    const bool dry = false;
+#endif
 
-    uint32_t seq = 0, frames = 0, errors = 0;
+    uint32_t frames = 0, errors = 0;
     int64_t enc_us_sum = 0, enc_us_max = 0, t_log = esp_timer_get_time();
     for (;;) {
+        // The capture ring paces this loop (one frame of PCM every frame_us).
         size_t have = 0;
         while (have < n) have += audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
+        if (!c->streaming && !dry) continue;   // nobody to send to yet: drop the audio
 
         size_t len = 0;
         int64_t t0 = esp_timer_get_time();
         esp_err_t e = lc3_enc_encode(c->enc, pcm, sdu, c->prof.octets_per_frame, &len);
         int64_t dt = esp_timer_get_time() - t0;
-        if (e == ESP_OK) {
-            frames++;
-            enc_us_sum += dt;
-            if (dt > enc_us_max) enc_us_max = dt;
-            backend_send(c, sdu, len, seq);
-        } else {
+        if (e != ESP_OK) {
             errors++;
+            continue;
         }
-        seq++;
+        frames++;
+        enc_us_sum += dt;
+        if (dt > enc_us_max) enc_us_max = dt;
+        if (!dry) {
+            if (backend_send(c, sdu, len) == ESP_OK) c->send_ok++;
+            else c->send_fail++;
+        }
 
         if (esp_timer_get_time() - t_log >= 5000000) {
-            ESP_LOGI(TAG, "'%s': %u frames, %u errors, encode avg %u us / max %u us (budget %u us)",
-                     c->prof.name, (unsigned)frames, (unsigned)errors,
-                     (unsigned)(frames ? enc_us_sum / frames : 0), (unsigned)enc_us_max,
-                     (unsigned)c->prof.frame_us);
+            ESP_LOGI(TAG, "'%s': %u frames, %u enc errors, sent %u / dropped %u, encode avg %u us / "
+                          "max %u us (budget %u us)",
+                     c->prof.name, (unsigned)frames, (unsigned)errors, (unsigned)c->send_ok,
+                     (unsigned)c->send_fail, (unsigned)(frames ? enc_us_sum / frames : 0),
+                     (unsigned)enc_us_max, (unsigned)c->prof.frame_us);
             frames = errors = 0;
+            c->send_ok = c->send_fail = 0;
             enc_us_sum = enc_us_max = 0;
             t_log = esp_timer_get_time();
         }
     }
 }
 
+int out_auracast_max_bigs(void) { return MAX_BIGS; }
+
 esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
 {
     if (!profile || !src) return ESP_ERR_INVALID_ARG;
+    if (s_nbigs >= MAX_BIGS || s_nbigs >= BIG_MAX) {
+        ESP_LOGE(TAG, "no more BIGs: the Bluetooth stack was built for %d", MAX_BIGS);
+        return ESP_ERR_NO_MEM;
+    }
     if (src->sample_rate != profile->sample_rate) {
         ESP_LOGE(TAG, "source is %u Hz but BIG needs %u Hz (no resampler yet)",
                  (unsigned)src->sample_rate, (unsigned)profile->sample_rate);
@@ -124,6 +353,7 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
     c->prof = *profile;
     c->src = src;
     c->big_idx = s_next_big++;
+    c->adv_handle = (uint8_t)c->big_idx;
 
     lc3_enc_cfg_t ec = {
         .sample_rate = profile->sample_rate,
@@ -142,12 +372,52 @@ esp_err_t out_auracast_start(const big_profile_t *profile, audio_source_t *src)
         free(c);
         return ESP_ERR_NO_MEM;
     }
-    backend_start(c);   // failure is tolerated: dry run
-    // The LC3 encoder may use SIMD routines, which only exist on core 1 of the S31.
-    if (xTaskCreatePinnedToCore(big_task, "big", 6144, c, 9, NULL, CONFIG_AB_LC3_CORE) != pdPASS) {
+    e = backend_create(c);
+    if (e != ESP_OK) {
+#ifdef CONFIG_AB_AURACAST_DRY_RUN
+        ESP_LOGW(TAG, "'%s': BLE unavailable (%s), dry run", c->prof.name, esp_err_to_name(e));
+#else
+        ESP_LOGE(TAG, "'%s': BLE setup failed: %s", c->prof.name, esp_err_to_name(e));
         lc3_enc_destroy(c->enc);
         free(c);
-        return ESP_ERR_NO_MEM;
+        return e;
+#endif
     }
+    s_bigs[s_nbigs++] = c;
     return ESP_OK;
+}
+
+esp_err_t out_auracast_go(void)
+{
+    if (s_nbigs == 0) return ESP_ERR_INVALID_STATE;
+
+    esp_err_t e = esp_ble_audio_common_start(NULL);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ble_audio_common_start: %s", esp_err_to_name(e));
+#ifndef CONFIG_AB_AURACAST_DRY_RUN
+        return e;
+#endif
+    }
+
+    int live = 0;
+    for (int i = 0; i < s_nbigs; i++) {
+        big_ctx_t *c = s_bigs[i];
+        if (c->started) continue;
+        if (c->source_ready && e == ESP_OK) {
+            esp_err_t b = backend_go(c);
+            if (b != ESP_OK) {
+                ESP_LOGE(TAG, "'%s': start failed: %s", c->prof.name, esp_err_to_name(b));
+                c->source_ready = false;
+#ifndef CONFIG_AB_AURACAST_DRY_RUN
+                continue;
+#endif
+            }
+        }
+        // The LC3 encoder may use SIMD routines, which only exist on core 1 of the S31.
+        if (xTaskCreatePinnedToCore(big_task, "big", 6144, c, 9, NULL, CONFIG_AB_LC3_CORE) != pdPASS)
+            return ESP_ERR_NO_MEM;
+        c->started = true;
+        live++;
+    }
+    return live ? ESP_OK : ESP_FAIL;
 }
