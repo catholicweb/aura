@@ -69,7 +69,7 @@ size_t audio_source_read(audio_source_t *src, int reader, int16_t *dst, size_t m
                                      max_samples * sizeof(int16_t));
     if (!p) return 0;
     memcpy(dst, p, got);
-    vRingbufferReturnItem(src->ring, p);
+    vRingbufferReturnItem(src->readers[reader], p);
     return got / sizeof(int16_t);
 }
 

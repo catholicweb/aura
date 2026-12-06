@@ -65,3 +65,7 @@ audio_source_t *audio_in_get(int idx);
 // Creates the sources enabled in Kconfig, starts them and the level monitor.
 // Never fatal: main() only logs the result so OTA keeps working without audio hardware.
 esp_err_t audio_in_start(void);
+
+#ifndef CONFIG_AB_MIC_RIGHT_CHANNEL
+#define CONFIG_AB_MIC_RIGHT_CHANNEL 0
+#endif
