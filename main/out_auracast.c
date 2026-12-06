@@ -15,6 +15,7 @@
 #include "esp_ble_audio_common_api.h"
 #include "esp_ble_audio_defs.h"
 #include "esp_ble_audio_lc3_defs.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -51,6 +52,8 @@ typedef struct {
     bool started;
     uint16_t seq;
     uint32_t send_ok, send_fail;
+    esp_err_t last_err;          // last esp_ble_audio_bap_stream_send() error in this interval
+    bool first_fail_logged;
 } big_ctx_t;
 
 static big_ctx_t *s_bigs[BIG_MAX];
@@ -278,6 +281,20 @@ static esp_err_t backend_go(big_ctx_t *c)
 static esp_err_t backend_send(big_ctx_t *c, const uint8_t *sdu, size_t len)
 {
     esp_err_t e = esp_ble_audio_bap_stream_send(&c->stream, sdu, (uint16_t)len, c->seq);
+    if (e != ESP_OK) {
+        c->last_err = e;
+        if (!c->first_fail_logged) {   // once per BIG: the first failure is the informative one
+            c->first_fail_logged = true;
+            ESP_LOGW(TAG, "'%s': first stream_send failure: %s (0x%x), seq %u, len %u, "
+                          "free heap %u (internal %u)",
+                     c->prof.name, esp_err_to_name(e), (unsigned)e, (unsigned)c->seq,
+                     (unsigned)len, (unsigned)esp_get_free_heap_size(),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        }
+    } else if (c->first_fail_logged && c->send_ok == 0) {
+        ESP_LOGI(TAG, "'%s': first successful stream_send at seq %u", c->prof.name,
+                 (unsigned)c->seq);
+    }
     c->seq++;
     return e;
 }
@@ -339,7 +356,13 @@ static void big_task(void *arg)
                      c->prof.name, (unsigned)frames, (unsigned)errors, (unsigned)c->send_ok,
                      (unsigned)c->send_fail, (unsigned)(frames ? enc_us_sum / frames : 0),
                      (unsigned)enc_us_max, (unsigned)c->prof.frame_us);
+            if (c->send_fail)
+                ESP_LOGW(TAG, "'%s': %u sends failed, last error %s (0x%x); free heap %u (internal %u)",
+                         c->prof.name, (unsigned)c->send_fail, esp_err_to_name(c->last_err),
+                         (unsigned)c->last_err, (unsigned)esp_get_free_heap_size(),
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
             frames = errors = 0;
+            c->last_err = ESP_OK;
             c->send_ok = c->send_fail = 0;
             enc_us_sum = enc_us_max = 0;
             t_log = esp_timer_get_time();

@@ -34,5 +34,10 @@ CONFIG_BT_BAP_BROADCAST_SRC_SUBGROUP_COUNT=1
 CONFIG_BT_BAP_BROADCAST_SRC_STREAM_COUNT=1
 # Metadata = streaming context + language + program info (broadcast name, up to 31 chars).
 CONFIG_BT_AUDIO_CODEC_CFG_MAX_METADATA_SIZE=48
+# Controller ISO TX buffer pool. Too small a pool gives "ISO_SHIM: IsoTxNowNoMem" and every
+# esp_ble_audio_bap_stream_send() fails (sent 0 / dropped N). Needs: SDUs in flight per BIG
+# (latency/interval + RTN) x BIGs, with margin. NOTE: delete `sdkconfig` (or fullclean) after
+# changing this file, sdkconfig.defaults is only applied when sdkconfig is regenerated.
+CONFIG_BT_LE_ISO_BUF_COUNT=16
 # Precise ISO/LC3 pacing.
 CONFIG_FREERTOS_HZ=1000
