@@ -140,6 +140,13 @@ menu "Audio Bridge"
         help
             Complete length-type-value structures copied verbatim at the end of the extended
             advertising data (anything else the real JBL source sends). Must stay well formed.
+    config AB_AURACAST_PER_EXTRA_AD_HEX
+        string "Extra AD structures appended to the periodic advertising after the BASE, hex"
+        default "06 FF DF FD 02 02 03"
+        help
+            The Flip 7 sends a second AD structure in its periodic advertising, right after the
+            BASE: 06 FF DF FD 02 02 03 (manufacturer data, id 0xFDDF, payload 02 02 03). It is
+            copied here. Empty = send only the BASE. Must be well-formed length-type-value data.
     config AB_AURACAST_ADV_PBA
         bool "Include the Public Broadcast Announcement (0x1856)"
         default y

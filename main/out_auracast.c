@@ -292,8 +292,10 @@ static esp_err_t backend_go(big_ctx_t *c)
     uint8_t mfg[64], extra[96];
     int mfg_n = auracast_hex_decode(CONFIG_AB_AURACAST_JBL_MFG_HEX, mfg, sizeof(mfg));
     int extra_n = auracast_hex_decode(CONFIG_AB_AURACAST_EXTRA_AD_HEX, extra, sizeof(extra));
-    if (mfg_n < 0 || extra_n < 0) {
-        ESP_LOGE(TAG, "'%s': AB_AURACAST_JBL_MFG_HEX / AB_AURACAST_EXTRA_AD_HEX is not valid hex "
+    uint8_t per_extra[48];
+    int pextra_n = auracast_hex_decode(CONFIG_AB_AURACAST_PER_EXTRA_AD_HEX, per_extra, sizeof(per_extra));
+    if (mfg_n < 0 || extra_n < 0 || pextra_n < 0) {
+        ESP_LOGE(TAG, "'%s': AB_AURACAST_JBL_MFG_HEX / EXTRA_AD_HEX / PER_EXTRA_AD_HEX is not valid hex "
                       "(or too long)", c->prof.name);
         return ESP_ERR_INVALID_ARG;
     }
@@ -324,12 +326,29 @@ static esp_err_t backend_go(big_ctx_t *c)
         ESP_LOGE(TAG, "'%s': get_base: %s", c->prof.name, esp_err_to_name(e));
         return e;
     }
-    uint8_t per[170];
+    uint8_t per[200];
     if (base_buf.len + 2 > sizeof(per)) return ESP_ERR_INVALID_SIZE;
     per[0] = (uint8_t)(1 + base_buf.len);
     per[1] = 0x16;   // service data, 16-bit UUID
     memcpy(&per[2], base_buf.data, base_buf.len);
     size_t per_n = 2 + base_buf.len;
+    // What the Flip 7 sends after the BASE: one more AD structure in the periodic data, copied
+    // verbatim (AB_AURACAST_PER_EXTRA_AD_HEX).
+    if (pextra_n > 0) {
+        size_t i = 0;
+        while (i < (size_t)pextra_n) {   // must be well-formed AD structures
+            size_t l = per_extra[i];
+            if (l == 0 || i + 1 + l > (size_t)pextra_n) {
+                ESP_LOGE(TAG, "'%s': AB_AURACAST_PER_EXTRA_AD_HEX is not a well-formed AD sequence",
+                         c->prof.name);
+                return ESP_ERR_INVALID_ARG;
+            }
+            i += 1 + l;
+        }
+        if (per_n + (size_t)pextra_n > sizeof(per)) return ESP_ERR_INVALID_SIZE;
+        memcpy(&per[per_n], per_extra, (size_t)pextra_n);
+        per_n += (size_t)pextra_n;
+    }
 
     // Cross-check against our own BASE builder (useful when a receiver does not like it).
     uint8_t own[255];
@@ -343,6 +362,11 @@ static esp_err_t backend_go(big_ctx_t *c)
     auracast_describe_ext_adv(adv, adv_n, log_emit, NULL);
     ESP_LOGI(TAG, "'%s': what we advertise (periodic advertising, BASE from the stack):", c->prof.name);
     auracast_describe_base(per, per_n, log_emit, NULL);
+    if (pextra_n > 0) {
+        ESP_LOGI(TAG, "'%s': periodic advertising also carries, after the BASE (copied from the Flip 7):",
+                 c->prof.name);
+        auracast_describe_ext_adv(per_extra, (size_t)pextra_n, log_emit, NULL);
+    }
 
     e = ble_host_adv_start(c->adv_handle, (uint8_t)c->big_idx, adv, adv_n, per, per_n,
                            c->prof.tx_power_dbm);

@@ -40,7 +40,7 @@ Pendiente (hace falta la placa o ver la API):
 ### Captura del Flip 7 en modo fuente (escáner) y qué copiamos
 - Igual que nosotros: datos Harman (`57 00` + 16 ceros + `DF FD`), PBA 0x04, apariencia 0x0885, nombre de broadcast, PHY 1M/2M, periódico 100 ms, LC3 48 kHz / 10 ms / 100 octetos.
 - Copiado: presentation delay **80 ms**, **Codec Frame Blocks per SDU = 1** (`02 05 01`), contexto **0x0005**, **Complete Local Name** (0x09), Broadcast ID fijo **0x112233** (`AB_AURACAST_BROADCAST_ID`, 0 = derivar de la MAC) y tramas de **10 ms** también en el preset de baja latencia.
-- Pendiente / distinto: el Flip 7 emite **2 BIS** (BIS 1 front left `0x00000001`, BIS 2 front right `0x00000002`) y nosotros 1 BIS mono; tras el BASE lleva además un AD de 7 bytes (`06 ff df fd 02 02 03`) que no enviamos; los parámetros del BIG (PHY del BIS, RTN, latencia) no salen en el BASE, harían falta el BIGInfo.
+- Pendiente / distinto: el Flip 7 emite **2 BIS** (BIS 1 front left `0x00000001`, BIS 2 front right `0x00000002`) y nosotros 1 BIS mono; tras el BASE lleva además un AD de 7 bytes (`06 ff df fd 02 02 03`), que ya se copia (`AB_AURACAST_PER_EXTRA_AD_HEX`); los parámetros del BIG (PHY del BIS, RTN, latencia) no salen en el BASE, harían falta el BIGInfo.
 
 ## 5. Salida USB (Fase 5)
 La placa actúa como **host USB** y controla/alimenta el Flip 7 por su USB-C: es justo para lo que está cableado el USB-A de la placa (OTG de alta velocidad como host). Pendiente: clase de audio USB en modo host (UAC) y ver qué formatos acepta el Flip 7 por USB. El USB-C "Serial/JTAG" de la placa es solo consola.
