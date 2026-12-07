@@ -50,6 +50,24 @@ int main(void)
     // does not fit
     assert(auracast_build_ext_adv(&p, 1, &jbl, buf, 10) == 0);
 
+    // overrides: raw manufacturer value, extra AD structures, no PBA
+    p = prof();
+    const uint8_t mfg[] = { 0x57, 0x00, 0x01, 0x02, 0x03 };
+    const uint8_t extra[] = { 2, 0x0A, 0x09, 3, 0x03, 0x4A, 0x4C };
+    auracast_adv_cfg_t ov = AURACAST_ADV_CFG_JBL_DEFAULT;
+    ov.mfg = mfg; ov.mfg_len = sizeof(mfg);
+    ov.extra = extra; ov.extra_len = sizeof(extra);
+    ov.omit_pba = true;
+    n = auracast_build_ext_adv(&p, 0x123456, &ov, buf, sizeof(buf));
+    assert(n == 7 + 6 + 4 + 7 + sizeof(extra));                     // no PBA, short mfg, extra
+    assert(buf[7] == 5 && buf[8] == 0x30);                          // name follows the BAA directly
+    const uint8_t *mo = &buf[7 + 6 + 4];
+    assert(mo[0] == 6 && mo[1] == 0xFF && !memcmp(&mo[2], mfg, sizeof(mfg)));
+    assert(!memcmp(&buf[n - sizeof(extra)], extra, sizeof(extra)));
+    const uint8_t bad[] = { 5, 0x0A, 0x09 };                        // length runs past the end
+    ov.extra = bad; ov.extra_len = sizeof(bad);
+    assert(auracast_build_ext_adv(&p, 1, &ov, buf, sizeof(buf)) == 0);
+
     p = prof();
     n = auracast_build_base(&p, buf, sizeof(buf));
     dump("base", buf, n);

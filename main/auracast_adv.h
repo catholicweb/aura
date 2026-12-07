@@ -12,6 +12,14 @@ typedef struct {
     uint8_t zero_bytes;    // zero padding before the tag (16 in every known working example)
     uint16_t tail;         // tag written as two bytes, high byte first: 0xDFFD -> DF FD
     bool appearance;       // Appearance = Broadcasting Device (0x0885)
+    // Overrides to copy what a real JBL source transmits (the scanner, auracast_scan.c, prints
+    // them ready to paste). All default to "not used" (zero).
+    const uint8_t *mfg;    // complete value of the manufacturer-data AD, company id little-endian
+                           // first; replaces company_id / zero_bytes / tail
+    size_t mfg_len;
+    const uint8_t *extra;  // complete AD structures appended verbatim at the end
+    size_t extra_len;
+    bool omit_pba;         // leave out the Public Broadcast Announcement (0x1856)
 } auracast_adv_cfg_t;
 
 #define AURACAST_ADV_CFG_JBL_DEFAULT \

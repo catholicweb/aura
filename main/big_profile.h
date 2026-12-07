@@ -35,6 +35,7 @@ typedef struct {
 typedef enum {
     BIG_PRESET_LOW_LATENCY,   // 2M PHY, 7.5 ms frames, few retransmissions
     BIG_PRESET_LONG_RANGE,    // 1M PHY, 10 ms frames, more retransmissions, more TX power
+    BIG_PRESET_INTEROP,       // standard BAP 48_2_2 (1M PHY, 10 ms, 100 B, RTN 4, 65 ms, PD 40 ms)
 } big_preset_t;
 
 // Values follow the shape of the BAP QoS sets; they must be validated on the real hardware.

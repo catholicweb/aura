@@ -6,5 +6,13 @@ CONFIG_AB_WIFI_PASS="your-pass"
 # CONFIG_AB_OTA_ENABLED=n
 
 # The on-board mic (ES8311) and its default pins are already the Kconfig defaults.
+# Auracast diagnostics: listen for Auracast sources and log what they advertise (put the Flip 7 in
+# Auracast SOURCE mode). By default the board only listens while this is on.
+# CONFIG_AB_AURACAST_SCAN=y
+# CONFIG_AB_AURACAST_SCAN_ONLY=n
+# Copy what the Flip 7 advertises (hex from the scanner log):
+# CONFIG_AB_AURACAST_JBL_MFG_HEX="57 00 ..."
+# CONFIG_AB_AURACAST_EXTRA_AD_HEX=""
+
 # Exercise the pipeline with a 440 Hz tone instead of the mic:
 # CONFIG_AB_AUDIO_TEST_TONE=y

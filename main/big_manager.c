@@ -16,7 +16,11 @@ esp_err_t big_manager_start(void)
         // Nothing (valid) saved: defaults from Kconfig. They are not written to NVS, so
         // changing Kconfig still has effect until the web UI saves a configuration.
         n = 0;
+#if CONFIG_AB_AURACAST_PRESET_LOW_LATENCY
         big_profile_preset(BIG_PRESET_LOW_LATENCY, CONFIG_AB_AURACAST_NAME,
+#else
+        big_profile_preset(BIG_PRESET_INTEROP, CONFIG_AB_AURACAST_NAME,
+#endif
                            CONFIG_AB_AURACAST_LANG, &list[n++]);
 #if CONFIG_AB_AURACAST_LONG_RANGE_BIG
         big_profile_preset(BIG_PRESET_LONG_RANGE, CONFIG_AB_AURACAST_NAME " Far",

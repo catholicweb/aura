@@ -18,6 +18,9 @@ Roadmap and status: see `TODO.md`.
 - The workflow lives in `.github/workflows/release.yml`; the reference copy is `docs/github-workflows/release.yml`.
 - Safety net: a new image that gets no network in 60 s is rolled back, and a version that was rolled back is not installed again. Audio health is not checked yet.
 
+## Auracast diagnostics
+Set `CONFIG_AB_AURACAST_SCAN=y` (see `sdkconfig.local.example`), put the JBL Flip 7 in Auracast source mode and read the `scan` log: it shows everything the speaker advertises so it can be copied (`docs/auracast-notes.md`, section 6).
+
 ## Notes
 - Local builds are `0.0.0-dev`. Set `CONFIG_AB_OTA_ENABLED=n` in `sdkconfig.local` while developing over USB so it is not overwritten.
 - Next hardening step: signed app images so only your builds are accepted.

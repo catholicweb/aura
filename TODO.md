@@ -16,7 +16,9 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 ## Fase 3 — PoC Auracast (el mayor riesgo, hacerlo pronto)
 - [~] Encoder LC3: `esp_audio_codec` (SIMD del S31) como backend por defecto en `lc3_enc.c`, sin compilar; liblc3 queda como alternativa; la tarea de codificación va fijada al core 1, que es el del SIMD
 - [~] Un BIG con un BIS: micro → LC3 → broadcast (BAP Broadcast Source) (hecho: fuente → LC3 → BAP Broadcast Source sobre NimBLE en `out_auracast.c` + `ble_host.c`, siguiendo el ejemplo del IDF 6.1; sin compilar ni probar en la placa, ver `docs/auracast-notes.md`)
-- [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla? (plan de pruebas en `docs/auracast-notes.md`)
+- [ ] Probar con el JBL Flip 7 real: ¿lo ve y se une desde su interfaz sencilla? (plan de pruebas en `docs/auracast-notes.md`; sigue sin verlo con los datos de Harman por defecto)
+- [~] Escáner Auracast (`CONFIG_AB_AURACAST_SCAN`, `auracast_scan.c`): con el Flip 7 como fuente, imprime su anuncio extendido + BASE para copiarlo (`AB_AURACAST_JBL_MFG_HEX`, `AB_AURACAST_EXTRA_AD_HEX`, PHY, contexto, canal); sin compilar ni probar en la placa
+- [~] Preset **Interop** (BAP 48_2_2) por defecto en el BIG principal, por si el JBL rechaza el set de baja latencia
 - [~] Averiguar qué necesita el JBL para reconocerlo: datos de fabricante de Harman (company ID 87 = 0x0057, 16 bytes a cero + DF FD) en el anuncio extendido; ya generados y comprobados en PC (`auracast_adv.c`, `test/host/run.sh`). Terceros lo han probado solo con un JBL Go 4: falta probar con el Flip 7 (ver `docs/auracast-notes.md`)
 - [ ] Remuestreo con el ASRC por hardware (`esp_asrc` ~1.0.x, modo AUTO) cuando la fuente y el BIG no coincidan (p. ej. 48 → 24 kHz)
 - [ ] Sincronizar el I2S con el reloj Bluetooth (hardware del S31) para evitar deriva entre captura e ISO: el ejemplo del IDF usa `CONFIG_EXAMPLE_AUDIO_TX_TIMESTAMP`, `esp_ble_audio_bap_stream_send_ts()` y `esp_ble_audio_bap_stream_get_tx_sync()` (LE Read ISO TX Sync); falta adaptarlo

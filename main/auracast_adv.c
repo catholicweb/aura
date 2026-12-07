@@ -44,10 +44,12 @@ size_t auracast_build_ext_adv(const big_profile_t *p, uint32_t id, const auracas
 
     // Public Broadcast Announcement: service data 0x1856, features, metadata length 0.
     // features: bit0 encrypted, bit1 standard quality (16/24 kHz), bit2 high quality (48 kHz)
-    v[0] = 0x56; v[1] = 0x18;
-    v[2] = (uint8_t)((p->encrypted ? 0x01 : 0x00) | (p->sample_rate >= 48000 ? 0x04 : 0x02));
-    v[3] = 0x00;
-    put_ad(&b, 0x16, v, 4);
+    if (!(cfg && cfg->omit_pba)) {
+        v[0] = 0x56; v[1] = 0x18;
+        v[2] = (uint8_t)((p->encrypted ? 0x01 : 0x00) | (p->sample_rate >= 48000 ? 0x04 : 0x02));
+        v[3] = 0x00;
+        put_ad(&b, 0x16, v, 4);
+    }
 
     // Broadcast Name (AD type 0x30)
     put_ad(&b, 0x30, p->name, strnlen(p->name, sizeof(p->name)));
@@ -57,15 +59,29 @@ size_t auracast_build_ext_adv(const big_profile_t *p, uint32_t id, const auracas
         put_ad(&b, 0x19, v, 2);
     }
     if (cfg && cfg->jbl_compat) {
-        if (cfg->zero_bytes > 32) return 0;
-        size_t n = 0;
-        v[n++] = (uint8_t)cfg->company_id;
-        v[n++] = (uint8_t)(cfg->company_id >> 8);
-        memset(&v[n], 0, cfg->zero_bytes);
-        n += cfg->zero_bytes;
-        v[n++] = (uint8_t)(cfg->tail >> 8);
-        v[n++] = (uint8_t)cfg->tail;
-        put_ad(&b, 0xFF, v, n);
+        if (cfg->mfg && cfg->mfg_len >= 2) {
+            put_ad(&b, 0xFF, cfg->mfg, cfg->mfg_len);   // copied from a real source
+        } else {
+            if (cfg->zero_bytes > 32) return 0;
+            size_t n = 0;
+            v[n++] = (uint8_t)cfg->company_id;
+            v[n++] = (uint8_t)(cfg->company_id >> 8);
+            memset(&v[n], 0, cfg->zero_bytes);
+            n += cfg->zero_bytes;
+            v[n++] = (uint8_t)(cfg->tail >> 8);
+            v[n++] = (uint8_t)cfg->tail;
+            put_ad(&b, 0xFF, v, n);
+        }
+    }
+    if (cfg && cfg->extra && cfg->extra_len) {
+        // Must be a clean sequence of AD structures, otherwise the whole payload would be garbage.
+        size_t i = 0;
+        while (i < cfg->extra_len) {
+            size_t l = cfg->extra[i];
+            if (l == 0 || i + 1 + l > cfg->extra_len) return 0;
+            i += 1 + l;
+        }
+        put(&b, cfg->extra, cfg->extra_len);
     }
     return b.err ? 0 : b.n;
 }
