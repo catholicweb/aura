@@ -37,6 +37,12 @@ menu "Audio Bridge"
             silent or broken microphone (unverified pins, ES8311 not answering) can never be the
             reason why nothing is heard. The tone becomes audio source 0, the one every BIG uses.
             Set it to n (sdkconfig.local: CONFIG_AB_AUDIO_TONE_ONLY=n) to send the microphone.
+    config AB_AUDIO_TONE_FALLBACK
+        bool "If no audio source starts, fall back to the 440 Hz test tone"
+        default y
+        help
+            Without any working source the Auracast broadcast is not even started. With this on,
+            the broadcast still goes on air (with a tone) when the microphone fails to start.
     config AB_MIC_ENABLED
         bool "Enable on-board microphone"
         default y

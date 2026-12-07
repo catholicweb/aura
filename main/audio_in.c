@@ -175,14 +175,33 @@ esp_err_t audio_in_start(void)
     }
 #endif
 
-    if (s_count == 0) {
-        ESP_LOGW(TAG, "no audio sources (set mic pins in Kconfig or enable the test tone)");
-        return ESP_ERR_NOT_FOUND;
-    }
-    for (int i = 0; i < s_count; i++) {
+    for (int i = 0; i < s_count;) {
         esp_err_t e2 = s_src[i]->ops->start(s_src[i]);
         ESP_LOGI(TAG, "source '%s' @ %u Hz: %s", s_src[i]->name, (unsigned)s_src[i]->sample_rate,
                  esp_err_to_name(e2));
+        if (e2 != ESP_OK) {
+            // A source that did not start never delivers audio: the BIG would sit on it forever,
+            // advertise a stream and send nothing. Drop it so the others (or the fallback) are used.
+            ESP_LOGE(TAG, "source '%s' failed to start, not used", s_src[i]->name);
+            s_src[i] = s_src[--s_count];
+            s_src[s_count] = NULL;
+            continue;
+        }
+        i++;
+    }
+#if CONFIG_AB_AUDIO_TONE_FALLBACK
+    if (s_count == 0) {
+        ESP_LOGE(TAG, "no working audio source: falling back to the 440 Hz test tone so the "
+                      "broadcast still goes on air");
+        if (src_tone_create(rate, frame_ms, ring_ms, &src) == ESP_OK && audio_in_register(src) == ESP_OK &&
+            src->ops->start(src) != ESP_OK) {
+            s_src[--s_count] = NULL;
+        }
+    }
+#endif
+    if (s_count == 0) {
+        ESP_LOGW(TAG, "no audio sources (set mic pins in Kconfig or enable the test tone)");
+        return ESP_ERR_NOT_FOUND;
     }
 #if CONFIG_AB_AUDIO_LEVEL_LOG
     xTaskCreate(monitor_task, "audio_mon", 3072, NULL, 3, NULL);
