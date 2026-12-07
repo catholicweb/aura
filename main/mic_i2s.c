@@ -25,6 +25,7 @@ typedef struct {
     volatile bool run;
     size_t frames;       // samples per chunk
     size_t bytes_per_sample;
+    size_t slots;        // I2S slots per frame in the buffer: 2 (std, stereo) or 1 (PDM)
     void *raw;
     int16_t *pcm;
 } mic_t;
@@ -34,19 +35,23 @@ static void cap_task(void *arg)
     mic_t *m = arg;
     while (m->run) {
         size_t got = 0;
-        esp_err_t e = i2s_channel_read(m->rx, m->raw, m->frames * m->bytes_per_sample, &got, 1000);
+        esp_err_t e = i2s_channel_read(m->rx, m->raw, m->frames * m->bytes_per_sample * m->slots,
+                                       &got, 1000);
         if (e != ESP_OK) {
             ESP_LOGW(TAG, "read: %s", esp_err_to_name(e));
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
-        size_t n = got / m->bytes_per_sample;
+        size_t n = got / (m->bytes_per_sample * m->slots);   // whole frames
         if (m->cfg.pdm) {
             audio_source_push(&m->src, (const int16_t *)m->raw, n);
         } else {
+            // Standard I2S is read as STEREO (L,R,L,R...) and one slot is picked here. Reading it
+            // as "mono" gave twice the sample rate (96 kHz for a 48 kHz clock) on the S31.
             const int32_t *r = m->raw;
+            const size_t pick = m->cfg.right_channel ? 1 : 0;
             for (size_t i = 0; i < n; i++) {
-                int32_t v = r[i] >> m->cfg.rshift;
+                int32_t v = r[i * 2 + pick] >> m->cfg.rshift;
                 if (v > 32767) v = 32767;
                 if (v < -32768) v = -32768;
                 m->pcm[i] = (int16_t)v;
@@ -101,7 +106,8 @@ esp_err_t mic_i2s_create(const mic_i2s_cfg_t *cfg, audio_source_t **out)
     m->cfg = *cfg;
     m->frames = (size_t)cfg->sample_rate * cfg->frame_ms / 1000;
     m->bytes_per_sample = cfg->pdm ? sizeof(int16_t) : sizeof(int32_t);
-    m->raw = malloc(m->frames * m->bytes_per_sample);
+    m->slots = cfg->pdm ? 1 : 2;
+    m->raw = malloc(m->frames * m->bytes_per_sample * m->slots);
     m->pcm = malloc(m->frames * sizeof(int16_t));
     if (!m->raw || !m->pcm) goto nomem;
 
@@ -135,7 +141,7 @@ esp_err_t mic_i2s_create(const mic_i2s_cfg_t *cfg, audio_source_t **out)
     } else {
         i2s_std_config_t std = {
             .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(cfg->sample_rate),
-            .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO),
+            .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO),
             .gpio_cfg = {
                 .mclk = cfg->pin_mclk >= 0 ? cfg->pin_mclk : I2S_GPIO_UNUSED,
                 .bclk = cfg->pin_clk,
@@ -144,7 +150,7 @@ esp_err_t mic_i2s_create(const mic_i2s_cfg_t *cfg, audio_source_t **out)
                 .din = cfg->pin_din,
             },
         };
-        if (cfg->right_channel) std.slot_cfg.slot_mask = I2S_STD_SLOT_RIGHT;
+        // Left/right selection is done in cap_task (right_channel), both slots are received.
         err = i2s_channel_init_std_mode(m->rx, &std);
     }
     if (err != ESP_OK) {
