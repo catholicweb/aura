@@ -21,6 +21,14 @@ void big_profile_preset(big_preset_t preset, const char *name, const char *lang,
         out->phy = BIG_PHY_1M;                // Coded PHY only if the speakers receive it
         out->tx_power_dbm = 9;                // TODO: confirm the S31 maximum
         break;
+    case BIG_PRESET_INTEROP:              // BAP set 48_2_2: what every receiver must accept
+        out->frame_us = 10000;
+        out->octets_per_frame = 100;          // 80 kbps
+        out->rtn = 4;
+        out->max_transport_latency_ms = 65;
+        out->presentation_delay_us = 40000;
+        out->phy = BIG_PHY_1M;
+        break;
     case BIG_PRESET_LOW_LATENCY:
     default:
         out->frame_us = 7500;

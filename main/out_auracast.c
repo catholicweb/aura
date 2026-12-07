@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "auracast_adv.h"
+#include "auracast_parse.h"
 #include "ble_host.h"
 #include "esp_ble_audio_bap_api.h"
 #include "esp_ble_audio_codec_api.h"
@@ -29,7 +30,23 @@ static const char *TAG = "auracast";
 #define MAX_BIGS CONFIG_BT_BAP_BROADCAST_SRC_COUNT
 #define LTV_CODEC_FREQ 0x01
 #define LTV_CODEC_DURATION 0x02
+#define LTV_CODEC_CHAN_ALLOC 0x03
 #define LTV_CODEC_FRAME_LEN 0x04
+#ifdef CONFIG_AB_AURACAST_CONTEXT_UNSPECIFIED
+#define STREAM_CONTEXT 0x0001
+#else
+#define STREAM_CONTEXT 0x0004   // Media
+#endif
+#ifdef CONFIG_AB_AURACAST_ADV_APPEARANCE
+#define ADV_APPEARANCE true
+#else
+#define ADV_APPEARANCE false
+#endif
+#ifdef CONFIG_AB_AURACAST_ADV_PBA
+#define ADV_PBA true
+#else
+#define ADV_PBA false
+#endif
 
 typedef struct {
     big_profile_t prof;
@@ -46,6 +63,8 @@ typedef struct {
     esp_ble_audio_bap_qos_cfg_t qos;
     uint8_t cfg_data[16];
     uint8_t cfg_meta[64];
+    uint8_t bis_data[8];     // BIS-specific codec config: channel allocation (optional)
+    size_t bis_len;
 
     volatile bool streaming;   // set by the stream callbacks (BT host task)
     bool source_ready;
@@ -80,21 +99,29 @@ static esp_err_t build_codec_cfg(big_ctx_t *c)
     if (!freq_code(p->sample_rate, &fs)) return ESP_ERR_INVALID_ARG;
     uint8_t fd = p->frame_us == 7500 ? ESP_BLE_AUDIO_CODEC_CFG_DURATION_7_5
                                      : ESP_BLE_AUDIO_CODEC_CFG_DURATION_10;
-    // Codec_Specific_Configuration LTVs. No channel allocation: a BIS without one is mono,
-    // which the speaker plays on all its drivers.
+    // Codec_Specific_Configuration LTVs. By default no channel allocation: a BIS without one is
+    // mono, which the speaker plays on all its drivers (AB_AURACAST_CHAN_ALLOC sets one).
     const uint8_t data[] = {
         2, LTV_CODEC_FREQ, fs,
         2, LTV_CODEC_DURATION, fd,
         3, LTV_CODEC_FRAME_LEN, (uint8_t)p->octets_per_frame, (uint8_t)(p->octets_per_frame >> 8),
     };
     memcpy(c->cfg_data, data, sizeof(data));
+    c->bis_len = 0;
+    if (CONFIG_AB_AURACAST_CHAN_ALLOC) {
+        const uint32_t alloc = CONFIG_AB_AURACAST_CHAN_ALLOC;   // bit0 front left, bit1 front right
+        const uint8_t b[] = { 5, LTV_CODEC_CHAN_ALLOC, (uint8_t)alloc, (uint8_t)(alloc >> 8),
+                              (uint8_t)(alloc >> 16), (uint8_t)(alloc >> 24) };
+        memcpy(c->bis_data, b, sizeof(b));
+        c->bis_len = sizeof(b);
+    }
 
-    // Metadata LTVs: streaming context = Media, language, program info = name.
+    // Metadata LTVs: streaming context (Media by default), language, program info = name.
     size_t m = 0, nl = strnlen(p->name, sizeof(p->name));
     if (nl > 31) nl = 31;
     c->cfg_meta[m++] = 3; c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_STREAM_CONTEXT;
-    c->cfg_meta[m++] = (uint8_t)ESP_BLE_AUDIO_CONTEXT_TYPE_MEDIA;
-    c->cfg_meta[m++] = (uint8_t)(ESP_BLE_AUDIO_CONTEXT_TYPE_MEDIA >> 8);
+    c->cfg_meta[m++] = (uint8_t)STREAM_CONTEXT;
+    c->cfg_meta[m++] = (uint8_t)(STREAM_CONTEXT >> 8);
     c->cfg_meta[m++] = 4; c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_LANG;
     memcpy(&c->cfg_meta[m], p->language, 3); m += 3;
     c->cfg_meta[m++] = (uint8_t)(nl + 1); c->cfg_meta[m++] = ESP_BLE_AUDIO_METADATA_TYPE_PROGRAM_INFO;
@@ -191,7 +218,9 @@ static esp_err_t backend_create(big_ctx_t *c)
     if ((e = build_codec_cfg(c)) != ESP_OK) return e;
 
     esp_ble_audio_bap_broadcast_source_stream_param_t sp = {
-        .stream = &c->stream, .data = NULL, .data_len = 0,
+        .stream = &c->stream,
+        .data = c->bis_len ? c->bis_data : NULL,
+        .data_len = c->bis_len,
     };
     esp_ble_audio_bap_broadcast_source_subgroup_param_t gp = {
         .params_count = 1, .params = &sp, .codec_cfg = &c->codec_cfg,
@@ -216,6 +245,8 @@ static esp_err_t backend_create(big_ctx_t *c)
     return ESP_OK;
 }
 
+static void log_emit(void *ctx, const char *line) { ESP_LOGI(TAG, "    %s", line); }
+
 // Phase 2: advertising (extended + periodic with the BASE), then start the BIG.
 static esp_err_t backend_go(big_ctx_t *c)
 {
@@ -223,12 +254,26 @@ static esp_err_t backend_go(big_ctx_t *c)
     esp_read_mac(mac, ESP_MAC_BT);
     uint32_t id = c->prof.broadcast_id ? c->prof.broadcast_id
                                        : auracast_broadcast_id(mac, (uint8_t)c->big_idx);
+    // Optional hex overrides copied from a real JBL source (see the scanner, auracast_scan.c).
+    uint8_t mfg[64], extra[96];
+    int mfg_n = auracast_hex_decode(CONFIG_AB_AURACAST_JBL_MFG_HEX, mfg, sizeof(mfg));
+    int extra_n = auracast_hex_decode(CONFIG_AB_AURACAST_EXTRA_AD_HEX, extra, sizeof(extra));
+    if (mfg_n < 0 || extra_n < 0) {
+        ESP_LOGE(TAG, "'%s': AB_AURACAST_JBL_MFG_HEX / AB_AURACAST_EXTRA_AD_HEX is not valid hex "
+                      "(or too long)", c->prof.name);
+        return ESP_ERR_INVALID_ARG;
+    }
     const auracast_adv_cfg_t ac = {
         .jbl_compat = c->prof.jbl_compat,
         .company_id = CONFIG_AB_AURACAST_JBL_COMPANY_ID,
         .zero_bytes = CONFIG_AB_AURACAST_JBL_ZERO_BYTES,
         .tail = CONFIG_AB_AURACAST_JBL_TAG,
-        .appearance = true,
+        .appearance = ADV_APPEARANCE,
+        .mfg = mfg_n > 0 ? mfg : NULL,
+        .mfg_len = (size_t)mfg_n,
+        .extra = extra_n > 0 ? extra : NULL,
+        .extra_len = (size_t)extra_n,
+        .omit_pba = !ADV_PBA,
     };
     uint8_t adv[255];
     size_t adv_n = auracast_build_ext_adv(&c->prof, id, &ac, adv, sizeof(adv));
@@ -258,6 +303,11 @@ static esp_err_t backend_go(big_ctx_t *c)
              c->prof.name, (unsigned)id, (unsigned)adv_n, (unsigned)per_n, (unsigned)own_n);
     ESP_LOG_BUFFER_HEX_LEVEL(TAG, adv, adv_n, ESP_LOG_INFO);
     ESP_LOG_BUFFER_HEX_LEVEL(TAG, per, per_n, ESP_LOG_INFO);
+    // Same decoding as the scanner prints for a real source, so both can be compared line by line.
+    ESP_LOGI(TAG, "'%s': what we advertise (extended advertising):", c->prof.name);
+    auracast_describe_ext_adv(adv, adv_n, log_emit, NULL);
+    ESP_LOGI(TAG, "'%s': what we advertise (periodic advertising, BASE from the stack):", c->prof.name);
+    auracast_describe_base(per, per_n, log_emit, NULL);
 
     e = ble_host_adv_start(c->adv_handle, (uint8_t)c->big_idx, adv, adv_n, per, per_n,
                            c->prof.tx_power_dbm);

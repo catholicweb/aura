@@ -11,6 +11,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "esp_ble_audio_common_api.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "ble_host";
 static SemaphoreHandle_t s_sync_sem;
@@ -88,7 +89,11 @@ esp_err_t ble_host_adv_start(uint8_t handle, uint8_t sid, const uint8_t *ext_dat
     ep.legacy_pdu = 0;
     ep.own_addr_type = BLE_OWN_ADDR_PUBLIC;
     ep.primary_phy = BLE_HCI_LE_PHY_1M;
+#if CONFIG_AB_AURACAST_ADV_SECONDARY_PHY_1M
+    ep.secondary_phy = BLE_HCI_LE_PHY_1M;
+#else
     ep.secondary_phy = BLE_HCI_LE_PHY_2M;
+#endif
     ep.tx_power = tx_power_dbm;
     ep.sid = sid;
     ep.itvl_min = BLE_GAP_ADV_ITVL_MS(ADV_INTERVAL_MS);
@@ -123,7 +128,7 @@ esp_err_t ble_host_adv_start(uint8_t handle, uint8_t sid, const uint8_t *ext_dat
         ESP_LOGE(TAG, "ext_adv_start(%u): %d", handle, rc);
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "advertising set %u started (sid %u)", handle, sid);
+    ESP_LOGI(TAG, "advertising set %u started (sid %u, secondary PHY %u)", handle, sid, ep.secondary_phy);
     return ESP_OK;
 }
 

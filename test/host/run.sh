@@ -4,3 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 gcc -Wall -Wextra -Werror -I stubs -I ../../main ../../main/auracast_adv.c test_auracast_adv.c -o /tmp/test_auracast_adv
 /tmp/test_auracast_adv
+gcc -Wall -Wextra -Werror -I stubs -I ../../main ../../main/auracast_adv.c ../../main/auracast_parse.c test_auracast_parse.c -o /tmp/test_auracast_parse
+/tmp/test_auracast_parse

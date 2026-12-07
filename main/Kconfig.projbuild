@@ -113,6 +113,68 @@ menu "Audio Bridge"
         help
             0xDFFD was tested by others on a JBL Go 4. It may differ on other models, so try
             other values here if the Flip 7 does not show the broadcast.
+    config AB_AURACAST_JBL_MFG_HEX
+        string "Full manufacturer data override, hex (copy it from the scanner log)"
+        default ""
+        help
+            Complete value of the manufacturer-specific AD structure, company id little-endian
+            first, e.g. "57 00 00 .. 00 DF FD". The scanner prints it on the 'full value' line of
+            a real JBL source. When set it replaces the three AB_AURACAST_JBL_* options above.
+    config AB_AURACAST_EXTRA_AD_HEX
+        string "Extra AD structures appended to the extended advertising, hex"
+        default ""
+        help
+            Complete length-type-value structures copied verbatim at the end of the extended
+            advertising data (anything else the real JBL source sends). Must stay well formed.
+    config AB_AURACAST_ADV_PBA
+        bool "Include the Public Broadcast Announcement (0x1856)"
+        default y
+    config AB_AURACAST_ADV_APPEARANCE
+        bool "Include Appearance = Broadcasting Device (0x0885)"
+        default y
+    choice AB_AURACAST_ADV_SECONDARY_PHY
+        prompt "Extended advertising secondary PHY"
+        default AB_AURACAST_ADV_SECONDARY_PHY_2M
+        config AB_AURACAST_ADV_SECONDARY_PHY_2M
+            bool "LE 2M"
+        config AB_AURACAST_ADV_SECONDARY_PHY_1M
+            bool "LE 1M (every scanner supports it; try it if the speaker never sees the source)"
+    endchoice
+    config AB_AURACAST_CHAN_ALLOC
+        int "Audio channel allocation of the BIS (0 = none/mono, 1 = front left, 2 = front right, 3 = both)"
+        range 0 3
+        default 0
+    choice AB_AURACAST_CONTEXT
+        prompt "Streaming audio context in the BASE metadata"
+        default AB_AURACAST_CONTEXT_MEDIA
+        config AB_AURACAST_CONTEXT_MEDIA
+            bool "Media (0x0004)"
+        config AB_AURACAST_CONTEXT_UNSPECIFIED
+            bool "Unspecified (0x0001)"
+    endchoice
+    choice AB_AURACAST_PRESET
+        prompt "Preset of the main BIG"
+        default AB_AURACAST_PRESET_INTEROP
+        config AB_AURACAST_PRESET_INTEROP
+            bool "Interop: standard BAP 48_2_2 (1M PHY, 10 ms, 100 B, RTN 4, PD 40 ms)"
+        config AB_AURACAST_PRESET_LOW_LATENCY
+            bool "Low latency (2M PHY, 7.5 ms, 75 B, RTN 2, PD 20 ms)"
+    endchoice
+    config AB_AURACAST_SCAN
+        bool "Auracast scanner: log every Auracast source heard (diagnostics)"
+        default n
+        help
+            Listens for Auracast broadcasts and prints their extended advertising (decoded and
+            raw hex) and BASE in the 'scan' log. Put the JBL Flip 7 in Auracast source mode (play
+            music, press the Auracast button) to see what a JBL source really transmits.
+    config AB_AURACAST_SCAN_ONLY
+        bool "Scan only: do not transmit while the scanner is enabled"
+        default y
+        depends on AB_AURACAST_SCAN
+    config AB_AURACAST_SCAN_ALL
+        bool "Also log every other extended advertiser (noisy)"
+        default n
+        depends on AB_AURACAST_SCAN
     config AB_AURACAST_LONG_RANGE_BIG
         bool "Also start a second, long-range BIG (\"<name> Far\")"
         default n

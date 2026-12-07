@@ -1,4 +1,5 @@
 #include "audio_in.h"
+#include "auracast_scan.h"
 #include "big_profile.h"
 #include "out_auracast.h"
 #include "esp_app_desc.h"
@@ -43,7 +44,7 @@ void app_main(void)
     // Audio must never block OTA: only log if capture is unavailable.
     esp_err_t a = audio_in_start();
     if (a != ESP_OK) ESP_LOGW(TAG, "audio capture not running: %s", esp_err_to_name(a));
-#if CONFIG_AB_AURACAST_ENABLED
+#if CONFIG_AB_AURACAST_ENABLED && !(CONFIG_AB_AURACAST_SCAN && CONFIG_AB_AURACAST_SCAN_ONLY)
     if (a != ESP_OK) {
         ESP_LOGW(TAG, "Auracast: NOT started (no audio capture)");
     } else {
@@ -52,9 +53,16 @@ void app_main(void)
         if (b != ESP_OK) ESP_LOGE(TAG, "Auracast: NOT running: %s", esp_err_to_name(b));
         else ESP_LOGI(TAG, "Auracast: started (see 'auracast' log lines for per-BIG state)");
     }
-#else
+#elif !CONFIG_AB_AURACAST_SCAN
     ESP_LOGW(TAG, "Auracast: DISABLED. Set CONFIG_AB_AURACAST_ENABLED=y (idf.py menuconfig > Audio Bridge, "
                   "or sdkconfig.local + delete sdkconfig) and rebuild");
+#endif
+    // Diagnostics: after the broadcast sources (if any) so the BLE stack starts in the same order.
+#if CONFIG_AB_AURACAST_SCAN
+    {
+        esp_err_t sc = auracast_scan_start();
+        if (sc != ESP_OK) ESP_LOGE(TAG, "Auracast scanner NOT running: %s", esp_err_to_name(sc));
+    }
 #endif
     // TODO: USB, DSP, BLE config...
 }
