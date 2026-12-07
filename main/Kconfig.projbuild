@@ -132,6 +132,16 @@ menu "Audio Bridge"
     config AB_AURACAST_ADV_APPEARANCE
         bool "Include Appearance = Broadcasting Device (0x0885)"
         default y
+    config AB_AURACAST_ADV_DEVICE_NAME
+        bool "Include Complete Local Name (0x09) = broadcast name (the Flip 7 does)"
+        default y
+    config AB_AURACAST_BROADCAST_ID
+        hex "Fixed 24-bit Broadcast_ID (0 = derive from the Bluetooth MAC)"
+        default 0x112233
+        range 0 0xFFFFFF
+        help
+            0x112233 is what the JBL Flip 7 advertises. The BIG index is added for the second BIG.
+            Use 0 if several Aura boards are on air at once (they would share the same ID).
     choice AB_AURACAST_ADV_SECONDARY_PHY
         prompt "Extended advertising secondary PHY"
         default AB_AURACAST_ADV_SECONDARY_PHY_2M
@@ -146,7 +156,9 @@ menu "Audio Bridge"
         default 0
     choice AB_AURACAST_CONTEXT
         prompt "Streaming audio context in the BASE metadata"
-        default AB_AURACAST_CONTEXT_MEDIA
+        default AB_AURACAST_CONTEXT_MEDIA_UNSPEC
+        config AB_AURACAST_CONTEXT_MEDIA_UNSPEC
+            bool "Media + Unspecified (0x0005, what the JBL Flip 7 sends)"
         config AB_AURACAST_CONTEXT_MEDIA
             bool "Media (0x0004)"
         config AB_AURACAST_CONTEXT_UNSPECIFIED
@@ -156,9 +168,9 @@ menu "Audio Bridge"
         prompt "Preset of the main BIG"
         default AB_AURACAST_PRESET_INTEROP
         config AB_AURACAST_PRESET_INTEROP
-            bool "Interop: standard BAP 48_2_2 (1M PHY, 10 ms, 100 B, RTN 4, PD 40 ms)"
+            bool "Interop: standard BAP 48_2_2 (1M PHY, 10 ms, 100 B, RTN 4, PD 80 ms like the Flip 7)"
         config AB_AURACAST_PRESET_LOW_LATENCY
-            bool "Low latency (2M PHY, 7.5 ms, 75 B, RTN 2, PD 20 ms)"
+            bool "Low latency (2M PHY, 10 ms, 100 B, RTN 2, PD 20 ms)"
     endchoice
     config AB_AURACAST_SCAN
         bool "Auracast scanner: log every Auracast source heard (diagnostics)"

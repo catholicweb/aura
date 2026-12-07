@@ -32,10 +32,13 @@ static const char *TAG = "auracast";
 #define LTV_CODEC_DURATION 0x02
 #define LTV_CODEC_CHAN_ALLOC 0x03
 #define LTV_CODEC_FRAME_LEN 0x04
-#ifdef CONFIG_AB_AURACAST_CONTEXT_UNSPECIFIED
-#define STREAM_CONTEXT 0x0001
-#else
+#define LTV_CODEC_BLKS_PER_SDU 0x05
+#if defined(CONFIG_AB_AURACAST_CONTEXT_UNSPECIFIED)
+#define STREAM_CONTEXT 0x0001   // Unspecified
+#elif defined(CONFIG_AB_AURACAST_CONTEXT_MEDIA)
 #define STREAM_CONTEXT 0x0004   // Media
+#else
+#define STREAM_CONTEXT 0x0005   // Media + Unspecified, what the JBL Flip 7 sends
 #endif
 #ifdef CONFIG_AB_AURACAST_ADV_APPEARANCE
 #define ADV_APPEARANCE true
@@ -46,6 +49,11 @@ static const char *TAG = "auracast";
 #define ADV_PBA true
 #else
 #define ADV_PBA false
+#endif
+#ifdef CONFIG_AB_AURACAST_ADV_DEVICE_NAME
+#define ADV_DEVICE_NAME true
+#else
+#define ADV_DEVICE_NAME false
 #endif
 
 typedef struct {
@@ -105,6 +113,7 @@ static esp_err_t build_codec_cfg(big_ctx_t *c)
         2, LTV_CODEC_FREQ, fs,
         2, LTV_CODEC_DURATION, fd,
         3, LTV_CODEC_FRAME_LEN, (uint8_t)p->octets_per_frame, (uint8_t)(p->octets_per_frame >> 8),
+        2, LTV_CODEC_BLKS_PER_SDU, 1,   // codec frame blocks per SDU (the Flip 7 sends it too)
     };
     memcpy(c->cfg_data, data, sizeof(data));
     c->bis_len = 0;
@@ -252,8 +261,12 @@ static esp_err_t backend_go(big_ctx_t *c)
 {
     uint8_t mac[6] = { 0 };
     esp_read_mac(mac, ESP_MAC_BT);
+    // Broadcast_ID: per-profile value, else the fixed Kconfig one (+ BIG index so two BIGs differ),
+    // else derived from the Bluetooth MAC.
     uint32_t id = c->prof.broadcast_id ? c->prof.broadcast_id
-                                       : auracast_broadcast_id(mac, (uint8_t)c->big_idx);
+                  : CONFIG_AB_AURACAST_BROADCAST_ID
+                      ? ((CONFIG_AB_AURACAST_BROADCAST_ID + (uint32_t)c->big_idx) & 0xFFFFFF)
+                      : auracast_broadcast_id(mac, (uint8_t)c->big_idx);
     // Optional hex overrides copied from a real JBL source (see the scanner, auracast_scan.c).
     uint8_t mfg[64], extra[96];
     int mfg_n = auracast_hex_decode(CONFIG_AB_AURACAST_JBL_MFG_HEX, mfg, sizeof(mfg));
@@ -274,6 +287,7 @@ static esp_err_t backend_go(big_ctx_t *c)
         .extra = extra_n > 0 ? extra : NULL,
         .extra_len = (size_t)extra_n,
         .omit_pba = !ADV_PBA,
+        .device_name = ADV_DEVICE_NAME,
     };
     uint8_t adv[255];
     size_t adv_n = auracast_build_ext_adv(&c->prof, id, &ac, adv, sizeof(adv));
@@ -298,7 +312,7 @@ static esp_err_t backend_go(big_ctx_t *c)
 
     // Cross-check against our own BASE builder (useful when a receiver does not like it).
     uint8_t own[255];
-    size_t own_n = auracast_build_base(&c->prof, own, sizeof(own));
+    size_t own_n = auracast_build_base(&c->prof, own, sizeof(own), STREAM_CONTEXT);
     ESP_LOGI(TAG, "'%s': broadcast id 0x%06x, ext adv %u B, BASE %u B (own builder: %u B)",
              c->prof.name, (unsigned)id, (unsigned)adv_n, (unsigned)per_n, (unsigned)own_n);
     ESP_LOG_BUFFER_HEX_LEVEL(TAG, adv, adv_n, ESP_LOG_INFO);

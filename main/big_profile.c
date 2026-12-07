@@ -26,15 +26,15 @@ void big_profile_preset(big_preset_t preset, const char *name, const char *lang,
         out->octets_per_frame = 100;          // 80 kbps
         out->rtn = 4;
         out->max_transport_latency_ms = 65;
-        out->presentation_delay_us = 40000;
+        out->presentation_delay_us = 80000;   // what the JBL Flip 7 advertises
         out->phy = BIG_PHY_1M;
         break;
     case BIG_PRESET_LOW_LATENCY:
     default:
-        out->frame_us = 7500;
-        out->octets_per_frame = 75;           // 80 kbps
+        out->frame_us = 10000;                // 7.5 ms is not supported by every receiver
+        out->octets_per_frame = 100;          // 80 kbps
         out->rtn = 2;
-        out->max_transport_latency_ms = 15;
+        out->max_transport_latency_ms = 20;
         out->presentation_delay_us = 20000;
         out->phy = BIG_PHY_2M;
         break;
