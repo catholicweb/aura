@@ -14,5 +14,7 @@ CONFIG_AB_WIFI_PASS="your-pass"
 # CONFIG_AB_AURACAST_JBL_MFG_HEX="57 00 ..."
 # CONFIG_AB_AURACAST_EXTRA_AD_HEX=""
 
-# Exercise the pipeline with a 440 Hz tone instead of the mic:
-# CONFIG_AB_AUDIO_TEST_TONE=y
+# By default the BIG is fed with a pure 440 Hz tone and the mic is NOT started (Auracast bring-up).
+# To send the microphone instead:
+# CONFIG_AB_AUDIO_TONE_ONLY=n
+# (CONFIG_AB_AUDIO_TEST_TONE=y only adds the tone as an extra source; the BIG still uses source 0.)

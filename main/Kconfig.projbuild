@@ -29,6 +29,14 @@ menu "Audio Bridge"
     config AB_AUDIO_TEST_TONE
         bool "Add a 440 Hz test-tone source (no hardware needed)"
         default n
+    config AB_AUDIO_TONE_ONLY
+        bool "Send ONLY the 440 Hz test tone (the microphone is not started at all)"
+        default y
+        help
+            Bring-up switch for the Auracast link: the BIG is fed with a pure 440 Hz tone, so a
+            silent or broken microphone (unverified pins, ES8311 not answering) can never be the
+            reason why nothing is heard. The tone becomes audio source 0, the one every BIG uses.
+            Set it to n (sdkconfig.local: CONFIG_AB_AUDIO_TONE_ONLY=n) to send the microphone.
     config AB_MIC_ENABLED
         bool "Enable on-board microphone"
         default y

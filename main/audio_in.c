@@ -130,7 +130,12 @@ esp_err_t audio_in_start(void)
     const uint32_t ring_ms = CONFIG_AB_AUDIO_RING_MS;
     audio_source_t *src = NULL;
 
-#if CONFIG_AB_MIC_ENABLED
+#if CONFIG_AB_AUDIO_TONE_ONLY
+    ESP_LOGW(TAG, "TONE ONLY (CONFIG_AB_AUDIO_TONE_ONLY=y): microphone not started, every BIG sends "
+                  "a 440 Hz tone");
+#endif
+
+#if CONFIG_AB_MIC_ENABLED && !CONFIG_AB_AUDIO_TONE_ONLY
     mic_i2s_cfg_t mc = {
         .pin_clk = CONFIG_AB_MIC_PIN_CLK,
         .pin_ws = CONFIG_AB_MIC_PIN_WS,
@@ -164,7 +169,7 @@ esp_err_t audio_in_start(void)
     }
 #endif
 
-#if CONFIG_AB_AUDIO_TEST_TONE
+#if CONFIG_AB_AUDIO_TEST_TONE || CONFIG_AB_AUDIO_TONE_ONLY
     if (src_tone_create(rate, frame_ms, ring_ms, &src) == ESP_OK) {
         audio_in_register(src);
     }
