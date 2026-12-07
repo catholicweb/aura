@@ -20,6 +20,7 @@ typedef struct {
     const uint8_t *extra;  // complete AD structures appended verbatim at the end
     size_t extra_len;
     bool omit_pba;         // leave out the Public Broadcast Announcement (0x1856)
+    bool device_name;      // add Complete Local Name (0x09) = broadcast name, as the Flip 7 does
 } auracast_adv_cfg_t;
 
 #define AURACAST_ADV_CFG_JBL_DEFAULT \
@@ -33,7 +34,8 @@ size_t auracast_build_ext_adv(const big_profile_t *p, uint32_t broadcast_id,
 
 // Periodic advertising data: Basic Audio Announcement (0x1851) carrying the BASE for one
 // subgroup / one mono BIS with LC3. Handy to cross-check what the BLE stack generates.
-size_t auracast_build_base(const big_profile_t *p, uint8_t *out, size_t cap);
+// `context` = Streaming_Audio_Contexts bitfield (0x0004 Media, 0x0001 Unspecified, 0x0005 both).
+size_t auracast_build_base(const big_profile_t *p, uint8_t *out, size_t cap, uint16_t context);
 
 // Stable 24-bit Broadcast_ID derived from the Bluetooth MAC and the BIG index (never 0).
 uint32_t auracast_broadcast_id(const uint8_t mac[6], uint8_t big_index);

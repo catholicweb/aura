@@ -14,7 +14,7 @@ Los receptores JBL en modo Auracast (botón Auracast pulsado sin estar reproduci
 ## 2. Pila BLE (ESP-IDF v6.1, S31)
 Implementado en `main/ble_host.c` (arranque de NimBLE + anuncio extendido/periódico) y `main/out_auracast.c` (BAP). Se ha seguido el ejemplo oficial `examples/bluetooth/esp_ble_audio/bap/broadcast_source` (hay una variante `sdkconfig.defaults.esp32s31`).
 - Orden de arranque (como el ejemplo): controlador + host NimBLE → `esp_ble_audio_common_init` → crear un `broadcast_source` por BIG (`out_auracast_start`) → `esp_ble_audio_common_start` → por BIG: anuncio extendido + periódico, `broadcast_adv_add`, `broadcast_source_start` (`out_auracast_go`).
-- Un BIG = un broadcast source con un subgrupo y un BIS mono, tramas sin enmarcar, empaquetado secuencial. La configuración LC3 y el QoS (PHY, RTN, latencia máx., presentation delay) salen del `big_profile_t`; los metadatos llevan contexto Media, idioma y nombre del programa.
+- Un BIG = un broadcast source con un subgrupo y un BIS mono, tramas sin enmarcar, empaquetado secuencial. La configuración LC3 y el QoS (PHY, RTN, latencia máx., presentation delay) salen del `big_profile_t`; los metadatos llevan contexto Media+Unspecified (0x0005, como el Flip 7), idioma y nombre del programa.
 - El anuncio extendido sigue saliendo de `auracast_adv.c` (con los datos de Harman); el BASE del anuncio periódico lo genera la pila y se compara en el log con el de `auracast_build_base`.
 - **NimBLE admite como máximo 2 BIG** (`CONFIG_BT_NIMBLE_ISO_BIG`). `big_manager` ignora los perfiles que sobren.
 - Los SDU se envían desde la tarea del codificador (core 1) con `esp_ble_audio_bap_stream_send`; el ritmo lo marca el anillo de captura. No hay aún sincronía con el reloj Bluetooth: el log mostrará SDU descartados ("dropped") de vez en cuando. El ejemplo del IDF lo resuelve con `CONFIG_EXAMPLE_AUDIO_TX_TIMESTAMP` + `esp_ble_audio_bap_stream_get_tx_sync()`: siguiente paso.
@@ -36,6 +36,11 @@ Pendiente (hace falta la placa o ver la API):
 1. Stream sin cifrar, 48 kHz / 10 ms / 100 octetos, con los datos de Harman por defecto, y el Flip 7 en modo receptor.
 2. Si no aparece: probar otro `AB_AURACAST_JBL_TAG`, y después 24 kHz (hace falta el ASRC).
 3. Anotar aquí qué combinación funciona.
+
+### Captura del Flip 7 en modo fuente (escáner) y qué copiamos
+- Igual que nosotros: datos Harman (`57 00` + 16 ceros + `DF FD`), PBA 0x04, apariencia 0x0885, nombre de broadcast, PHY 1M/2M, periódico 100 ms, LC3 48 kHz / 10 ms / 100 octetos.
+- Copiado: presentation delay **80 ms**, **Codec Frame Blocks per SDU = 1** (`02 05 01`), contexto **0x0005**, **Complete Local Name** (0x09), Broadcast ID fijo **0x112233** (`AB_AURACAST_BROADCAST_ID`, 0 = derivar de la MAC) y tramas de **10 ms** también en el preset de baja latencia.
+- Pendiente / distinto: el Flip 7 emite **2 BIS** (BIS 1 front left `0x00000001`, BIS 2 front right `0x00000002`) y nosotros 1 BIS mono; tras el BASE lleva además un AD de 7 bytes (`06 ff df fd 02 02 03`) que no enviamos; los parámetros del BIG (PHY del BIS, RTN, latencia) no salen en el BASE, harían falta el BIGInfo.
 
 ## 5. Salida USB (Fase 5)
 La placa actúa como **host USB** y controla/alimenta el Flip 7 por su USB-C: es justo para lo que está cableado el USB-A de la placa (OTG de alta velocidad como host). Pendiente: clase de audio USB en modo host (UAC) y ver qué formatos acepta el Flip 7 por USB. El USB-C "Serial/JTAG" de la placa es solo consola.

@@ -10,7 +10,7 @@ static big_profile_t prof(void)
     strcpy(p.name, "Aura");
     strcpy(p.language, "spa");
     p.sample_rate = 48000; p.frame_us = 10000; p.octets_per_frame = 100;
-    p.presentation_delay_us = 40000;
+    p.presentation_delay_us = 80000;
     return p;
 }
 
@@ -42,6 +42,14 @@ int main(void)
     for (int i = 0; i < 16; i++) assert(m[4 + i] == 0);
     assert(m[20] == 0xDF && m[21] == 0xFD);
 
+    // Complete Local Name right after the Broadcast Name (as the Flip 7)
+    auracast_adv_cfg_t dn = AURACAST_ADV_CFG_JBL_DEFAULT;
+    dn.device_name = true;
+    n = auracast_build_ext_adv(&p, 0x123456, &dn, buf, sizeof(buf));
+    assert(n == 7 + 6 + 6 + 6 + 4 + 22);
+    assert(buf[19] == 5 && buf[20] == 0x09 && !memcmp(&buf[21], "Aura", 4));
+    assert(buf[25] == 3 && buf[26] == 0x19);                        // appearance follows
+
     // encrypted + 24 kHz -> features 0x03
     p.encrypted = true; p.sample_rate = 24000;
     n = auracast_build_ext_adv(&p, 1, NULL, buf, sizeof(buf));
@@ -69,19 +77,21 @@ int main(void)
     assert(auracast_build_ext_adv(&p, 1, &ov, buf, sizeof(buf)) == 0);
 
     p = prof();
-    n = auracast_build_base(&p, buf, sizeof(buf));
+    n = auracast_build_base(&p, buf, sizeof(buf), 0x0005);
     dump("base", buf, n);
     assert(n > 0 && buf[0] == n - 1 && buf[1] == 0x16 && buf[2] == 0x51 && buf[3] == 0x18);
-    assert(buf[4] == 0x40 && buf[5] == 0x9C && buf[6] == 0x00);   // 40000 us = 0x009C40
+    assert(buf[4] == 0x80 && buf[5] == 0x38 && buf[6] == 0x01);   // 80000 us = 0x013880
     assert(buf[7] == 1 && buf[8] == 1);
     assert(buf[9] == 0x06);                                         // LC3
-    assert(buf[14] == 10 && buf[15] == 2 && buf[16] == 0x01 && buf[17] == 0x08);   // 48 kHz
+    assert(buf[14] == 13 && buf[15] == 2 && buf[16] == 0x01 && buf[17] == 0x08);   // 48 kHz
     assert(buf[18] == 2 && buf[19] == 0x02 && buf[20] == 0x01);                    // 10 ms
     assert(buf[21] == 3 && buf[22] == 0x04 && buf[23] == 100 && buf[24] == 0);     // 100 octets
+    assert(buf[25] == 2 && buf[26] == 0x05 && buf[27] == 1);                       // 1 frame block / SDU
+    assert(buf[28] > 0 && buf[29] == 3 && buf[30] == 0x02 && buf[31] == 0x05 && buf[32] == 0x00);   // context 0x0005
     p.frame_us = 7500; p.sample_rate = 44100;
-    assert(auracast_build_base(&p, buf, sizeof(buf)) > 0);
+    assert(auracast_build_base(&p, buf, sizeof(buf), 0x0004) > 0);
     p.sample_rate = 12345;
-    assert(auracast_build_base(&p, buf, sizeof(buf)) == 0);
+    assert(auracast_build_base(&p, buf, sizeof(buf), 0x0004) == 0);
 
     const uint8_t mac[6] = { 1, 2, 3, 4, 5, 6 };
     uint32_t a = auracast_broadcast_id(mac, 0), b = auracast_broadcast_id(mac, 1);

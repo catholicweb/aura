@@ -54,6 +54,9 @@ size_t auracast_build_ext_adv(const big_profile_t *p, uint32_t id, const auracas
     // Broadcast Name (AD type 0x30)
     put_ad(&b, 0x30, p->name, strnlen(p->name, sizeof(p->name)));
 
+    // Complete Local Name (AD type 0x09): the Flip 7 sends it right after the Broadcast Name
+    if (cfg && cfg->device_name) put_ad(&b, 0x09, p->name, strnlen(p->name, sizeof(p->name)));
+
     if (cfg && cfg->appearance) {
         v[0] = 0x85; v[1] = 0x08;   // 0x0885 Broadcasting Device
         put_ad(&b, 0x19, v, 2);
@@ -101,7 +104,7 @@ static uint8_t fs_code(uint32_t hz)
     }
 }
 
-size_t auracast_build_base(const big_profile_t *p, uint8_t *out, size_t cap)
+size_t auracast_build_base(const big_profile_t *p, uint8_t *out, size_t cap, uint16_t context)
 {
     uint8_t fs = fs_code(p->sample_rate);
     if (!fs || (p->frame_us != 7500 && p->frame_us != 10000)) return 0;
@@ -123,14 +126,15 @@ size_t auracast_build_base(const big_profile_t *p, uint8_t *out, size_t cap)
 
     // Codec_Specific_Configuration (LTV): sampling freq, frame duration, octets per frame
     const uint8_t cfgv[] = { 2, 0x01, fs, 2, 0x02, fd, 3, 0x04,
-                             (uint8_t)p->octets_per_frame, (uint8_t)(p->octets_per_frame >> 8) };
+                             (uint8_t)p->octets_per_frame, (uint8_t)(p->octets_per_frame >> 8),
+                             2, 0x05, 1 };   // codec frame blocks per SDU = 1 (the Flip 7 sends it)
     put8(&b, sizeof(cfgv));
     put(&b, cfgv, sizeof(cfgv));
 
-    // Metadata (LTV): Streaming_Audio_Contexts = Media, Language, Program_Info = name
+    // Metadata (LTV): Streaming_Audio_Contexts = `context`, Language, Program_Info = name
     uint8_t meta[64];
     size_t m = 0;
-    meta[m++] = 3; meta[m++] = 0x02; meta[m++] = 0x04; meta[m++] = 0x00;
+    meta[m++] = 3; meta[m++] = 0x02; meta[m++] = (uint8_t)context; meta[m++] = (uint8_t)(context >> 8);
     meta[m++] = 4; meta[m++] = 0x04; memcpy(&meta[m], p->language, 3); m += 3;
     size_t nl = strnlen(p->name, sizeof(p->name));
     meta[m++] = (uint8_t)(nl + 1); meta[m++] = 0x03; memcpy(&meta[m], p->name, nl); m += nl;
