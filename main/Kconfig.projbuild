@@ -226,4 +226,54 @@ menu "Audio Bridge"
         int "CPU core for LC3 encoding (the SIMD core of the S31 is core 1)"
         range 0 1
         default 1
+    config AB_USB_ENABLED
+        bool "Enable USB audio output (USB host on the USB-A port -> USB-C of the speaker)"
+        default y
+        help
+            Plays the audio on a USB Audio Class 1.0 speaker plugged into the USB-A (OTG HS) port,
+            e.g. the USB-C port of a JBL Flip 7 (needs a USB-A to USB-C cable). The Flip 7 must
+            expose UAC 1.0: the 'usb_out' probe log says what it really is.
+    config AB_USB_PREFER_TONE
+        bool "Send the 440 Hz test tone to USB when it exists (AB_AUDIO_TONE_ONLY or AB_AUDIO_TEST_TONE)"
+        default y
+        depends on AB_USB_ENABLED
+        help
+            If there is no test tone, the first audio source (the mic) is used.
+    config AB_USB_CHANNELS
+        int "USB channels (1 = mono, 2 = the mono signal on both channels)"
+        range 1 2
+        default 2
+        depends on AB_USB_ENABLED
+    config AB_USB_CHUNK_MS
+        int "USB write chunk (ms)"
+        range 1 20
+        default 10
+        depends on AB_USB_ENABLED
+    config AB_USB_RING_MS
+        int "Ring between capture and the USB writer (ms)"
+        range 20 200
+        default 50
+        depends on AB_USB_ENABLED
+    config AB_USB_BUFFER_MS
+        int "UAC driver buffer (ms of 16-bit stereo); bounds the worst-case latency"
+        range 10 200
+        default 30
+        depends on AB_USB_ENABLED
+    config AB_USB_VOLUME
+        int "USB volume sent to the speaker (0-100, ignored if it has no volume control)"
+        range 0 100
+        default 80
+        depends on AB_USB_ENABLED
+    config AB_USB_PROBE
+        bool "Log what is plugged into the USB host (VID/PID, audio interfaces, UAC 1.0 / 2.0)"
+        default y
+        depends on AB_USB_ENABLED
+    config AB_USB_VBUS_GPIO
+        int "GPIO that switches 5 V on the USB-A port, -1 = none / always on"
+        default -1
+        depends on AB_USB_ENABLED
+    config AB_USB_VBUS_ACTIVE_HIGH
+        bool "VBUS switch is active high"
+        default y
+        depends on AB_USB_ENABLED
 endmenu
