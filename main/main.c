@@ -4,6 +4,7 @@
 #include "out_auracast.h"
 #include "usb_out.h"
 #include "esp_app_desc.h"
+#include "esp_event.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "nvs_flash.h"
