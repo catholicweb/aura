@@ -233,16 +233,39 @@ static esp_err_t adv_setup(void)
 }
 
 // ------------------------------------------------------------------ public
+static bool s_gatt_ok;   // true once the config service has been handed to NimBLE
+
+// NimBLE calls this for every service/characteristic it really puts in the GATT table
+// (when the host starts). Anything missing from this log is not in the table.
+static void gatt_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
+{
+    char b[BLE_UUID_STR_LEN];
+    switch (ctxt->op) {
+    case BLE_GATT_REGISTER_OP_SVC:
+        ESP_LOGI(TAG, "GATT service %s registered, handle %d", ble_uuid_to_str(ctxt->svc.svc_def->uuid, b),
+                 ctxt->svc.handle);
+        break;
+    case BLE_GATT_REGISTER_OP_CHR:
+        ESP_LOGI(TAG, "GATT characteristic %s registered, value handle %d",
+                 ble_uuid_to_str(ctxt->chr.chr_def->uuid, b), ctxt->chr.val_handle);
+        break;
+    default:
+        break;
+    }
+}
 esp_err_t cfg_gatt_init(void)
 {
+    ble_hs_cfg.gatts_register_cb = gatt_register_cb;
     ble_svc_gap_init();
     ble_svc_gatt_init();
     int rc = ble_gatts_count_cfg(s_svcs);
-    if (!rc) rc = ble_gatts_add_svcs(s_svcs);
+    if (rc) ESP_LOGE(TAG, "ble_gatts_count_cfg failed: %d", rc);
+    else if ((rc = ble_gatts_add_svcs(s_svcs))) ESP_LOGE(TAG, "ble_gatts_add_svcs failed: %d", rc);
     if (rc) {
         ESP_LOGE(TAG, "GATT services not registered: %d", rc);
         return ESP_FAIL;
     }
+    s_gatt_ok = true;
     ble_svc_gap_device_name_set(app_cfg_device_name());
     ble_att_set_preferred_mtu(512);
 
@@ -267,6 +290,10 @@ esp_err_t cfg_gatt_start(void)
 {
     esp_err_t e = ble_host_start();   // idempotent; the first caller also registers our services
     if (e != ESP_OK) return e;
+    if (!s_gatt_ok) {   // do not advertise a service the board cannot serve
+        ESP_LOGE(TAG, "config service was not registered (see the error above): not advertising it");
+        return ESP_ERR_INVALID_STATE;
+    }
     e = adv_setup();
     if (e != ESP_OK) return e;
     adv_start();
