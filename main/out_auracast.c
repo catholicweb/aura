@@ -173,7 +173,7 @@ static void stream_started_cb(esp_ble_audio_bap_stream_t *stream)
     if (!c) return;
     c->seq = 0;
     c->streaming = true;
-    ESP_LOGI(TAG, "'%s': BIS streaming (sdu %u, interval %u us)", c->prof.name,
+    ESP_LOGI(TAG, "'%s': ON AIR, BIS streaming (sdu %u, interval %u us)", c->prof.name,
              stream->qos ? stream->qos->sdu : 0, stream->qos ? (unsigned)stream->qos->interval : 0);
     if (stream->qos && stream->qos->sdu != c->prof.octets_per_frame)
         ESP_LOGE(TAG, "'%s': stack SDU size %u != LC3 octets per frame %u", c->prof.name,
@@ -381,7 +381,10 @@ static esp_err_t backend_go(big_ctx_t *c)
         ESP_LOGE(TAG, "'%s': broadcast_source_start: %s", c->prof.name, esp_err_to_name(e));
         return e;
     }
-    ESP_LOGI(TAG, "'%s': ON AIR (adv set %u, %u Hz, %u us frames, %u B/frame, rtn %u)",
+    // Advertising is running and the BIG start was accepted, but the BIG is only really on air once
+    // stream_started_cb logs "BIS streaming".
+    ESP_LOGI(TAG, "'%s': BIG start requested (adv set %u, %u Hz, %u us frames, %u B/frame, rtn %u); "
+                  "on air only when 'BIS streaming' follows",
              c->prof.name, c->adv_handle, (unsigned)c->prof.sample_rate, (unsigned)c->prof.frame_us,
              (unsigned)c->prof.octets_per_frame, (unsigned)c->prof.rtn);
     return ESP_OK;

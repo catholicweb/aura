@@ -23,8 +23,14 @@ void app_main(void)
     ESP_ERROR_CHECK(r);
 
     ESP_LOGI(TAG, "audio_bridge v%s", esp_app_get_description()->version);
+#if CONFIG_AB_WIFI_ENABLED
     ESP_ERROR_CHECK(net_start());
     bool online = net_wait_ip(60000);
+#else
+    ESP_LOGW(TAG, "Wi-Fi disabled (CONFIG_AB_WIFI_ENABLED=n): no OTA, radio used by Bluetooth only");
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    bool online = true;   // nothing to wait for; do not roll back a freshly flashed image
+#endif
 
     // Rollback guard: a freshly OTA'd image must get an IP within 60 s,
     // otherwise the bootloader returns to the previous working image.
@@ -40,7 +46,9 @@ void app_main(void)
         }
     }
 
+#if CONFIG_AB_WIFI_ENABLED
     ota_github_start();
+#endif
 
     // Audio must never block OTA: only log if capture is unavailable.
     esp_err_t a = audio_in_start();
@@ -60,6 +68,10 @@ void app_main(void)
 #endif
     // Diagnostics: after the broadcast sources (if any) so the BLE stack starts in the same order.
 #if CONFIG_AB_AURACAST_SCAN
+#if !CONFIG_AB_AURACAST_SCAN_ONLY
+    ESP_LOGW(TAG, "Scanner and broadcast run together and share the radio: advertising can become less "
+                  "reliable. Set CONFIG_AB_AURACAST_SCAN=n to test whether a speaker sees the stream.");
+#endif
     {
         esp_err_t sc = auracast_scan_start();
         if (sc != ESP_OK) ESP_LOGE(TAG, "Auracast scanner NOT running: %s", esp_err_to_name(sc));
