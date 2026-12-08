@@ -93,3 +93,35 @@ bool net_wait_ip(uint32_t timeout_ms)
     return xEventGroupWaitBits(s_ev, GOT_IP_BIT, pdFALSE, pdTRUE,
                                pdMS_TO_TICKS(timeout_ms)) & GOT_IP_BIT;
 }
+
+bool net_connected(void)
+{
+    return s_ev && (xEventGroupGetBits(s_ev) & GOT_IP_BIT);
+}
+
+void net_ssid(char *out, size_t cap)
+{
+    out[0] = 0;
+    if (!s_ev) return;
+    wifi_config_t wc;
+    if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK) strlcpy(out, (const char *)wc.sta.ssid, cap);
+}
+
+esp_err_t net_set_credentials(const char *ssid, const char *pass)
+{
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (e != ESP_OK) return e;
+    if (ssid) e = nvs_set_str(h, "ssid", ssid);
+    if (e == ESP_OK && pass) e = nvs_set_str(h, "pass", pass);
+    if (e == ESP_OK) e = nvs_commit(h);
+    nvs_close(h);
+    if (e != ESP_OK || !s_ev) return e;   // s_ev == NULL: Wi-Fi not started, NVS is read at the next boot
+    wifi_config_t wc;
+    if (esp_wifi_get_config(WIFI_IF_STA, &wc) != ESP_OK) return ESP_OK;
+    if (ssid) strlcpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
+    if (pass) strlcpy((char *)wc.sta.password, pass, sizeof(wc.sta.password));
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    esp_wifi_disconnect();   // on_event() reconnects with the new settings
+    return ESP_OK;
+}

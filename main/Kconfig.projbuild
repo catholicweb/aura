@@ -319,4 +319,24 @@ menu "Audio Bridge"
         bool "VBUS switch is active high"
         default y
         depends on AB_USB_ENABLED
+    config AB_CFG_GATT
+        bool "Bluetooth configuration server for the web controller (docs/index.html)"
+        default y
+        help
+            GATT service the controller page talks to over Web Bluetooth: config, status, commands
+            (OTA now, save, reboot) and WiFi credentials. Protocol: docs/gatt-config.md.
+    config AB_CFG_PAIRING
+        bool "Require passkey pairing (bonding) to read or change the configuration"
+        default y
+        depends on AB_CFG_GATT
+        help
+            Off = anyone in Bluetooth range can change the configuration and the WiFi password.
+    config AB_CFG_PASSKEY
+        int "Pairing passkey (0-999999)"
+        range 0 999999
+        default 123456
+        depends on AB_CFG_PAIRING
+        help
+            Static: the phone asks for it the first time the page reads the configuration. The repo
+            is public, so set your own in sdkconfig.local (CONFIG_AB_CFG_PASSKEY=...).
 endmenu

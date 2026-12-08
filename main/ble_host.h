@@ -1,7 +1,8 @@
 #pragma once
 // NimBLE host bring-up + extended/periodic advertising helper for Auracast sources.
 // Derived from the ESP-IDF v6.1 esp_ble_audio examples (Apache-2.0), reduced to a
-// broadcaster-only host (no GATT services, no bonding).
+// broadcaster-only host. With CONFIG_AB_CFG_GATT it also registers the config GATT service
+// (cfg_gatt.c, bonding) before the host starts.
 #include <stdint.h>
 #include "esp_err.h"
 

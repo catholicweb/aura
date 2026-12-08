@@ -44,11 +44,11 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Parámetros editables en caliente (sin cortes de audio)
 
 ## Fase 7 — Configuración por Bluetooth + web
-- [ ] Servicio GATT propio: característica de config (JSON/CBOR) + estado por notificaciones
-- [ ] Definir el esquema de parámetros (versionado)
-- [ ] Emparejamiento/seguridad (evitar que cualquiera cambie la config)
-- [ ] Web en `/web` publicada en GitHub Pages (HTTPS) con Web Bluetooth
-- [ ] Provisioning de WiFi desde la web (quitar credenciales de `sdkconfig.local`)
+- [~] Servicio GATT propio: característica de config (JSON) + estado (`cfg_gatt.c`, `app_cfg.c`, `cfg_json.c`; el estado se lee por polling cada 2,5 s en vez de notificaciones; sin probar en la placa)
+- [~] Definir el esquema de parámetros (versionado): `v:1` en `cfg_json.h`, probado en PC (`test/host/test_cfg_json.c`); protocolo en `docs/gatt-config.md`
+- [~] Emparejamiento/seguridad (evitar que cualquiera cambie la config): passkey estático `AB_CFG_PASSKEY` + bonding; cambiarlo en `sdkconfig.local` (el repo es público)
+- [~] Web en `docs/index.html` (no `/web`) publicada en GitHub Pages (Settings > Pages > main, carpeta /docs) con Web Bluetooth; botón Demo para probarla sin placa
+- [~] Provisioning de WiFi desde la web (`net_set_credentials`; dejar `CONFIG_AB_WIFI_SSID` vacío para que el arranque no las pise)
 - [ ] Nota: iOS Safari no soporta Web Bluetooth (usar Bluefy o similar)
 - [ ] Probar coexistencia GATT + Auracast + WiFi
 

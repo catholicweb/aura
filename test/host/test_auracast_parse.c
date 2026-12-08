@@ -64,7 +64,7 @@ int main(void)
 
     // BASE produced by our own builder, described back
     uint8_t base[128];
-    size_t bn = auracast_build_base(&p, base, sizeof(base));
+    size_t bn = auracast_build_base(&p, base, sizeof(base), 0x0004);
     assert(bn > 0);
     g_out[0] = 0;
     assert(auracast_describe_base(base, bn, emit, NULL));

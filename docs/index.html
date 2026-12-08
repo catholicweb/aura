@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aura controller</title>
+<!--
+  AURA WEB CONTROLLER - one file, no build step, no dependencies. Protocol: docs/gatt-config.md
+  Host it: repo Settings > Pages > Deploy from branch > main, folder /docs (HTTPS, required by Web Bluetooth).
+  Browser: Chrome/Edge on Android or desktop. iOS Safari has no Web Bluetooth (use the Bluefy app).
+  Try it without a board: press "Demo".
+-->
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--fg:#1b1b1a;--mut:#6b6b66;--line:#e2e2dc;--acc:#2f6fed;--ok:#1f9d55;--bad:#d64545}
+@media(prefers-color-scheme:dark){:root{--bg:#121213;--card:#1c1c1e;--fg:#f0f0ee;--mut:#9a9a94;--line:#2c2c2f;--acc:#6a9bff;--ok:#41c27a;--bad:#ff6b6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding:0 0 90px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center}
+header h1{font-size:18px;margin:0;flex:1}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}
+.dot.on{background:var(--ok)}
+main{max-width:640px;margin:0 auto;padding:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+label{display:block;font-size:14px;margin:10px 0 4px;color:var(--mut)}
+input,select,button{font:inherit;color:inherit}
+input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+button{padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.bad{color:var(--bad)}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}
+.sw{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+.sw input{width:44px;height:24px;flex:none}
+.big{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:10px}
+.big summary{font-weight:600;cursor:pointer}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kv{font-size:13px;color:var(--mut);display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+.kv b{color:var(--fg);font-weight:500;word-break:break-word}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;z-index:6}
+.bar button{flex:1}
+#log{font:12px ui-monospace,monospace;white-space:pre-wrap;max-height:160px;overflow:auto;color:var(--mut)}
+.hint{font-size:12px;color:var(--mut);margin-top:4px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1 id="title">Aura controller</h1>
+  <button id="btnConn" class="pri">Connect</button>
+</header>
+
+<main>
+  <section>
+    <h2>Device</h2>
+    <div class="kv" id="status"><span>State</span><b>Not connected</b></div>
+    <div class="row" style="margin-top:12px">
+      <button id="btnOta" disabled>Check for update</button>
+      <button id="btnReboot" disabled>Reboot</button>
+    </div>
+    <div class="hint">Update pulls the newest firmware from GitHub Releases and restarts by itself.</div>
+  </section>
+
+  <section>
+    <h2>1 · Processing</h2>
+    <div id="stages"></div>
+  </section>
+
+  <section>
+    <h2>2 · Outputs and inputs</h2>
+    <div class="sw"><span>USB output (stage monitor)</span><input type="checkbox" id="usb_on"></div>
+    <div class="sw"><span>Auracast</span><input type="checkbox" id="ac_on"></div>
+    <div class="hint">Each BIG (one Auracast name) takes its audio from one source and has its own radio settings.</div>
+    <div id="bigs"></div>
+    <button id="btnAddBig" style="margin-top:10px">+ Add BIG</button>
+  </section>
+
+  <section>
+    <h2>3 · System</h2>
+    <label>Device name (Bluetooth)</label><input type="text" id="sys_name" maxlength="20">
+    <label>WiFi SSID</label><input type="text" id="s_ssid" autocomplete="off">
+    <label>WiFi password</label><input type="password" id="s_pass" autocomplete="new-password" placeholder="write-only, never shown">
+    <div class="row" style="margin-top:10px"><button id="btnSecrets" disabled>Send WiFi credentials</button></div>
+    <div class="hint">Credentials go over a write-only characteristic and are never read back. Takes effect at once, no restart.</div>
+    <div class="row" style="margin-top:14px"><button id="btnFactory" class="bad" disabled>Reset saved configuration</button></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<div class="bar">
+  <button id="btnDemo">Demo</button>
+  <button id="btnRead" disabled>Read</button>
+  <button id="btnApply" class="pri" disabled>Apply</button>
+  <button id="btnSave" disabled>Save + restart</button>
+</div>
+
+<script>
+"use strict";
+/* ---------- protocol (docs/gatt-config.md) ---------- */
+const SUF = "-4a3b-4c2d-9e6f-7a8b9c0d1e2f";
+const UUID = {svc:"7a1c0000"+SUF, cfg:"7a1c0001"+SUF, cmd:"7a1c0002"+SUF, st:"7a1c0003"+SUF, sec:"7a1c0004"+SUF};
+const ENC = new TextEncoder(), DEC = new TextDecoder();
+
+/* ---------- schema: edit here, the UI follows ---------- */
+const STAGES = [];   // processing stages (EQ, translation...) go here when the firmware has them
+const PRESETS = {    // same values as big_profile.c
+  interop:{frame_us:10000,octets:100,rtn:4,lat_ms:65,pd_us:80000,phy:1,tx_dbm:127},
+  low:    {frame_us:10000,octets:100,rtn:2,lat_ms:20,pd_us:20000,phy:2,tx_dbm:127},
+  far:    {frame_us:10000,octets:100,rtn:4,lat_ms:100,pd_us:60000,phy:1,tx_dbm:9}
+};
+const kbps = b => Math.round(b.octets * 8000 / b.frame_us);
+const BIG_FIELDS = [
+  {k:"name",t:"Auracast name (4-31)",type:"text",max:31},
+  {k:"lang",t:"Language (3 letters)",type:"text",max:3},
+  {k:"src",t:"Audio source",type:"src"},
+  {k:"octets",t:"LC3 octets per frame (20-155)",type:"number",min:20,max:155,hint:b=>kbps(b)+" kbps"},
+  {k:"frame_us",t:"Frame length",type:"select",opts:[[7500,"7.5 ms"],[10000,"10 ms"]]},
+  {k:"rtn",t:"Retransmissions (0-15)",type:"number",min:0,max:15},
+  {k:"lat_ms",t:"Max transport latency (ms)",type:"number",min:5,max:4000},
+  {k:"pd_us",t:"Presentation delay (µs)",type:"number",min:0,max:16000000},
+  {k:"phy",t:"PHY",type:"select",opts:[[1,"1M"],[2,"2M"],[3,"Coded"]]},
+  {k:"tx_dbm",t:"TX power (dBm, 127 = default)",type:"number",min:-40,max:127},
+  {k:"enc",t:"Encrypted",type:"bool"},
+  {k:"code",t:"Broadcast code (1-16)",type:"text",max:16},
+  {k:"jbl",t:"JBL compatibility data",type:"bool"},
+  {k:"bid",t:"Broadcast ID (0 = from MAC)",type:"number",min:0,max:16777215}
+];
+const newBig = n => ({name:n?"Aura "+(n+1):"Aura",lang:"eng",src:0,rate:48000,...PRESETS.interop,enc:false,code:"",jbl:true,bid:0});
+
+/* ---------- state ---------- */
+let cfg = {v:1,sys:{name:"aura",usb:true,auracast:true},bigs:[newBig(0)]};
+let status = {src:[{i:0,n:"tone-440",hz:48000}],maxbig:2};
+let dev=null, chr={}, demo=false, dirty=false, chain=Promise.resolve(), poll=null;
+const $ = id => document.getElementById(id);
+const log = m => { const l=$("log"); l.textContent = new Date().toLocaleTimeString()+"  "+m+"\n"+l.textContent.slice(0,3000); };
+const touch = () => { dirty=true; $("btnApply").textContent="Apply •"; };
+const q = fn => (chain = chain.then(fn, fn));      // Web Bluetooth allows one GATT operation at a time
+const srcHz = i => (status.src.find(s=>s.i===i)||{}).hz || 48000;
+
+/* ---------- UI ---------- */
+function field(f, b, onchg){
+  const w=document.createElement("div");
+  w.innerHTML=`<label>${f.t}</label>`;
+  let el;
+  if(f.type==="src"){
+    el=document.createElement("select");
+    status.src.forEach(s=>{const o=document.createElement("option");o.value=s.i;o.textContent=`${s.n} (${s.hz} Hz)`;el.appendChild(o)});
+    el.value=b[f.k];
+  } else if(f.type==="select"||f.type==="bool"){
+    el=document.createElement("select");
+    (f.type==="bool"?[[false,"no"],[true,"yes"]]:f.opts).forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;el.appendChild(o)});
+    el.value=b[f.k];
+  } else {
+    el=document.createElement("input"); el.type=f.type;
+    if(f.type==="number"){el.min=f.min;el.max=f.max} else el.maxLength=f.max;
+    el.value=b[f.k];
+  }
+  el.onchange=el.oninput=()=>{
+    let v=el.value;
+    if(f.type==="number"||f.type==="src"||(f.type==="select"&&typeof f.opts[0][0]==="number")) v=Number(v);
+    if(f.type==="bool") v=v==="true";
+    onchg(v); touch();
+  };
+  w.appendChild(el);
+  if(f.hint){const h=document.createElement("div");h.className="hint";h.textContent=f.hint(b);w.appendChild(h);el.addEventListener("input",()=>h.textContent=f.hint(b))}
+  return w;
+}
+function renderStages(){
+  const c=$("stages");
+  c.innerHTML = STAGES.length ? "" : '<div class="hint">No processing stages in the firmware yet (EQ and AI translation come later).</div>';
+}
+function renderBigs(){
+  $("usb_on").checked=cfg.sys.usb; $("ac_on").checked=cfg.sys.auracast;
+  $("usb_on").onchange=e=>{cfg.sys.usb=e.target.checked;touch()};
+  $("ac_on").onchange=e=>{cfg.sys.auracast=e.target.checked;touch()};
+  const c=$("bigs"); c.innerHTML="";
+  cfg.bigs.forEach((b,i)=>{
+    b.rate=srcHz(b.src);
+    const d=document.createElement("details"); d.className="big"; d.open=i===0;
+    d.innerHTML=`<summary>BIG ${i+1}: ${b.name}</summary>`;
+    const pr=document.createElement("div"); pr.className="row"; pr.style.margin="10px 0";
+    [["interop","Interop"],["low","Low latency"],["far","Long range"]].forEach(([k,t])=>{
+      const x=document.createElement("button"); x.textContent=t;
+      x.onclick=()=>{Object.assign(b,PRESETS[k]);touch();renderBigs()}; pr.appendChild(x);
+    });
+    d.appendChild(pr);
+    const g=document.createElement("div"); g.className="grid";
+    BIG_FIELDS.forEach(f=>g.appendChild(field(f,b,v=>{
+      b[f.k]=v;
+      if(f.k==="name") d.querySelector("summary").textContent=`BIG ${i+1}: ${v}`;
+      if(f.k==="src") b.rate=srcHz(v);
+    })));
+    d.appendChild(g);
+    if(cfg.bigs.length>1){
+      const r=document.createElement("button"); r.textContent="Remove this BIG"; r.className="bad"; r.style.marginTop="10px";
+      r.onclick=()=>{cfg.bigs.splice(i,1);touch();renderBigs()}; d.appendChild(r);
+    }
+    c.appendChild(d);
+  });
+  $("btnAddBig").disabled = cfg.bigs.length >= (status.maxbig||2);
+  $("btnAddBig").onclick=()=>{cfg.bigs.push(newBig(cfg.bigs.length));touch();renderBigs()};
+}
+function renderSys(){
+  $("sys_name").value=cfg.sys.name;
+  $("sys_name").oninput=e=>{cfg.sys.name=e.target.value;touch()};
+}
+function renderAll(){renderStages();renderBigs();renderSys()}
+
+const esc = s => String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function renderStatus(){
+  if(!dev&&!demo){$("status").innerHTML="<span>State</span><b>Not connected</b>";return}
+  const up=status.up||0, h=Math.floor(up/3600), m=Math.floor(up%3600/60);
+  const rows=[["Firmware",status.fw],["WiFi",status.wifi+(status.ssid?" ("+status.ssid+")":"")],["Update",status.ota],
+    ["Uptime",`${h}h ${m}m`],["Free heap",Math.round((status.heap||0)/1024)+" kB"],
+    ["Sources",(status.src||[]).map(s=>s.n).join(", ")||"none"],["Unsaved on board",status.dirty?"yes (Save + restart)":"no"]];
+  $("status").innerHTML=rows.map(([k,v])=>`<span>${k}</span><b>${esc(v??"?")}</b>`).join("");
+}
+function setConn(on,name){
+  $("dot").classList.toggle("on",on);
+  $("btnConn").textContent=on?"Disconnect":"Connect";
+  $("title").textContent=on?name:"Aura controller";
+  ["btnOta","btnReboot","btnRead","btnApply","btnSave","btnSecrets","btnFactory"].forEach(i=>$(i).disabled=!on);
+  clearInterval(poll); poll=on?setInterval(readStatus,2500):null;
+  renderStatus();
+}
+
+/* ---------- BLE ---------- */
+async function writeBig(ch, bytes){           // framing: 3 = whole, 1 = first, 0 = middle, 2 = last
+  const N=200;
+  if(bytes.length<=N){ await q(()=>ch.writeValueWithResponse(Uint8Array.from([3,...bytes]))); return; }
+  for(let i=0;i<bytes.length;i+=N){
+    const flag=i===0?1:(i+N>=bytes.length?2:0);
+    await q(()=>ch.writeValueWithResponse(Uint8Array.from([flag,...bytes.slice(i,i+N)])));
+  }
+}
+async function readStatus(){
+  if(demo) return;
+  try{ status=JSON.parse(DEC.decode(await q(()=>chr.st.readValue()))); renderStatus(); }catch(e){}
+}
+async function readCfg(){
+  if(demo){log("demo: nothing to read");return}
+  const v=await q(()=>chr.cfg.readValue());
+  cfg=JSON.parse(DEC.decode(v));
+  dirty=false; $("btnApply").textContent="Apply";
+  await readStatus(); renderAll(); log("configuration read");
+}
+async function connect(){
+  if(!navigator.bluetooth){log("Web Bluetooth not available in this browser");return}
+  try{
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[UUID.svc]}],optionalServices:[UUID.svc]});
+    dev.addEventListener("gattserverdisconnected",()=>{setConn(false);log("disconnected")});
+    const srv=await dev.gatt.connect();
+    const svc=await srv.getPrimaryService(UUID.svc);
+    for(const k of ["cfg","cmd","st","sec"]) chr[k]=await svc.getCharacteristic(UUID[k]);
+    setConn(true,dev.name||"aura"); log("connected");
+    await readCfg();
+  }catch(e){log("connect: "+e.message)}
+}
+const cmd = async c => { if(demo){log("demo cmd: "+c);return} await q(()=>chr.cmd.writeValueWithResponse(ENC.encode(c))); log("cmd "+c); };
+
+/* ---------- actions ---------- */
+$("btnConn").onclick=()=>{
+  if(demo){demo=false;setConn(false);return}
+  dev&&dev.gatt.connected?dev.gatt.disconnect():connect();
+};
+$("btnDemo").onclick=()=>{
+  demo=true;
+  status={fw:"demo",up:3700,heap:180000,wifi:"connected",ssid:"demo-net",ota:"idle",maxbig:2,dirty:false,err:"",
+          src:[{i:0,n:"tone-440",hz:48000},{i:1,n:"mic-es8311",hz:48000}]};
+  setConn(true,"Demo (no board)"); renderAll(); log("demo mode");
+};
+$("btnRead").onclick=()=>readCfg().catch(e=>log("read: "+e.message));
+$("btnApply").onclick=async()=>{
+  cfg.bigs.forEach(b=>b.rate=srcHz(b.src));
+  const json=JSON.stringify(cfg); log(`apply ${json.length} B`);
+  try{ if(!demo) await writeBig(chr.cfg,ENC.encode(json)); dirty=false; $("btnApply").textContent="Apply"; log("accepted (not saved yet)"); }
+  catch(e){ await readStatus(); log("rejected: "+(status.err||e.message)); }
+};
+$("btnSave").onclick=async()=>{
+  if(!confirm("Save and restart the board? The stream stops for a few seconds.")) return;
+  try{ await $("btnApply").onclick(); await cmd("save"); log("saved, board restarting: reconnect in a few seconds"); }
+  catch(e){log("save: "+e.message)}
+};
+$("btnOta").onclick=()=>cmd("ota").then(readStatus).catch(e=>log(e.message));
+$("btnReboot").onclick=()=>{ if(confirm("Restart the board?")) cmd("reboot").catch(e=>log(e.message)); };
+$("btnFactory").onclick=()=>{ if(confirm("Erase the saved configuration (WiFi is kept) and restart?")) cmd("factory").catch(e=>log(e.message)); };
+$("btnSecrets").onclick=async()=>{
+  const o={}; if($("s_ssid").value)o.wifi_ssid=$("s_ssid").value;
+  if($("s_pass").value)o.wifi_pass=$("s_pass").value;
+  if(!Object.keys(o).length){log("nothing to send");return}
+  try{ if(!demo) await writeBig(chr.sec,ENC.encode(JSON.stringify(o)));
+       $("s_pass").value=""; log("WiFi credentials sent"); setTimeout(readStatus,3000); }
+  catch(e){ await readStatus(); log("rejected: "+(status.err||e.message)); }
+};
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
+
+renderAll();
+if(!navigator.bluetooth) log("No Web Bluetooth here: use Chrome/Edge (Bluefy on iOS). Demo still works.");
+</script>
+</body>
+</html>

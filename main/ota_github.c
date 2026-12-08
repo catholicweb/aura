@@ -17,6 +17,8 @@
 #include "wifi.h"
 
 static const char *TAG = "ota";
+static TaskHandle_t s_task;
+static const char *s_state = "idle";
 
 typedef struct { char buf[512]; size_t len; } body_t;
 static body_t s_body;
@@ -72,6 +74,7 @@ static bool is_newer(const char *cand, const char *cur)
 
 static void check_once(void)
 {
+    s_state = "checking";
     char url[192];
     snprintf(url, sizeof(url),
              "https://github.com/%s/releases/latest/download/manifest.json", CONFIG_AB_OTA_REPO);
@@ -91,6 +94,7 @@ static void check_once(void)
     esp_http_client_cleanup(c);
     if (err != ESP_OK || status != 200) {
         ESP_LOGW(TAG, "manifest fetch failed (err=%s, http=%d)", esp_err_to_name(err), status);
+        s_state = "fetch failed";
         return;
     }
 
@@ -98,12 +102,14 @@ static void check_once(void)
     if (!json_get(s_body.buf, "version", ver, sizeof(ver)) ||
         !json_get(s_body.buf, "url", fw, sizeof(fw))) {
         ESP_LOGW(TAG, "bad manifest");
+        s_state = "bad manifest";
         return;
     }
 
     const char *cur = esp_app_get_description()->version;
     if (!is_newer(ver, cur)) {
         ESP_LOGI(TAG, "up to date (running %s, latest %s)", cur, ver);
+        s_state = "up to date";
         return;
     }
 
@@ -114,10 +120,12 @@ static void check_once(void)
     if (bad && esp_ota_get_partition_description(bad, &bad_desc) == ESP_OK &&
         strcmp(bad_desc.version, ver) == 0) {
         ESP_LOGW(TAG, "version %s was rolled back before, skipping", ver);
+        s_state = "rolled back before";
         return;
     }
 
     ESP_LOGI(TAG, "updating %s -> %s", cur, ver);
+    s_state = "updating";
     esp_http_client_config_t http = {
         .url = fw,
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -133,6 +141,7 @@ static void check_once(void)
         esp_restart();
     }
     ESP_LOGE(TAG, "OTA failed: %s", esp_err_to_name(err));
+    s_state = "failed";
 }
 
 static void ota_task(void *arg)
@@ -140,15 +149,27 @@ static void ota_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(5000));
     for (;;) {
         if (net_wait_ip(10000)) check_once();
-        vTaskDelay(pdMS_TO_TICKS(CONFIG_AB_OTA_INTERVAL_MIN * 60 * 1000));
+        else s_state = "no network";
+        // Sleep until the next periodic check, or until the web controller asks for one now.
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONFIG_AB_OTA_INTERVAL_MIN * 60 * 1000));
     }
 }
 
 void ota_github_start(void)
 {
 #if CONFIG_AB_OTA_ENABLED
-    xTaskCreate(ota_task, "ota_github", 8192, NULL, 5, NULL);
+    xTaskCreate(ota_task, "ota_github", 8192, NULL, 5, &s_task);
 #else
+    s_state = "disabled";
     ESP_LOGW(TAG, "OTA disabled");
 #endif
 }
+
+void ota_github_trigger(void)
+{
+    if (!s_task) return;
+    s_state = "queued";
+    xTaskNotifyGive(s_task);
+}
+
+const char *ota_github_state(void) { return s_state; }

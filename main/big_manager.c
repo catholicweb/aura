@@ -6,6 +6,8 @@
 #include "sdkconfig.h"
 
 static const char *TAG = "big_mgr";
+static big_profile_t s_active[BIG_MAX];   // what this boot is running, for the web controller
+static size_t s_active_n;
 
 // Auracast quality (Kconfig): sampling rate + LC3 octets per 10 ms frame. The capture rate
 // (CONFIG_AB_AUDIO_SAMPLE_RATE) follows the same choice because there is no resampler yet.
@@ -41,6 +43,9 @@ esp_err_t big_manager_start(void)
         for (size_t i = 0; i < n; i++) apply_quality(&list[i]);
     }
 
+    memcpy(s_active, list, n * sizeof(list[0]));
+    s_active_n = n;
+
     int started = 0;
     esp_err_t first_err = ESP_ERR_NOT_FOUND;
     for (size_t i = 0; i < n; i++) {
@@ -75,4 +80,11 @@ esp_err_t big_manager_start(void)
     if (!started) return first_err;
     // Phase 2: all sources exist, now bring up advertising + BIG + encoder tasks.
     return out_auracast_go();
+}
+
+size_t big_manager_active(big_profile_t *out, size_t max)
+{
+    size_t n = s_active_n < max ? s_active_n : max;
+    memcpy(out, s_active, n * sizeof(s_active[0]));
+    return n;
 }
