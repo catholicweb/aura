@@ -1,6 +1,8 @@
+#include "app_cfg.h"
 #include "audio_in.h"
 #include "auracast_scan.h"
 #include "big_profile.h"
+#include "cfg_gatt.h"
 #include "out_auracast.h"
 #include "usb_out.h"
 #include "esp_app_desc.h"
@@ -22,6 +24,7 @@ void app_main(void)
         r = nvs_flash_init();
     }
     ESP_ERROR_CHECK(r);
+    app_cfg_load();   // settings saved from the web controller (USB / Auracast on-off, device name)
 
     ESP_LOGI(TAG, "audio_bridge v%s", esp_app_get_description()->version);
 #if CONFIG_AB_WIFI_ENABLED
@@ -57,6 +60,8 @@ void app_main(void)
 #if CONFIG_AB_AURACAST_ENABLED && !(CONFIG_AB_AURACAST_SCAN && CONFIG_AB_AURACAST_SCAN_ONLY)
     if (a != ESP_OK) {
         ESP_LOGW(TAG, "Auracast: NOT started (no audio capture)");
+    } else if (!app_cfg_auracast_enabled()) {
+        ESP_LOGW(TAG, "Auracast: switched off in the saved configuration (web controller)");
     } else {
         ESP_LOGI(TAG, "Auracast: starting...");
         esp_err_t b = big_manager_start();
@@ -79,10 +84,15 @@ void app_main(void)
     }
 #endif
 #if CONFIG_AB_USB_ENABLED
-    if (a == ESP_OK) {
+    if (a == ESP_OK && app_cfg_usb_enabled()) {
         esp_err_t u = usb_out_start();
         if (u != ESP_OK) ESP_LOGE(TAG, "USB output NOT running: %s", esp_err_to_name(u));
     }
 #endif
-    // TODO: DSP, BLE config...
+#if CONFIG_AB_CFG_GATT
+    // Last: the web controller must never delay audio. ble_host_start() is idempotent.
+    esp_err_t g = cfg_gatt_start();
+    if (g != ESP_OK) ESP_LOGW(TAG, "config GATT server NOT running: %s", esp_err_to_name(g));
+#endif
+    // TODO: DSP...
 }

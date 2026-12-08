@@ -2,6 +2,7 @@
 // example_init + bap/broadcast_source/main/nimble/adv.c), SPDX-License-Identifier: Apache-2.0.
 #include "ble_host.h"
 #include <stdbool.h>
+#include "cfg_gatt.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -46,6 +47,10 @@ esp_err_t ble_host_start(void)
         ESP_LOGE(TAG, "nimble_port_init: %s", esp_err_to_name(e));
         return e;
     }
+#if CONFIG_AB_CFG_GATT
+    // Services and security settings must be in place before the host task starts.
+    if (cfg_gatt_init() != ESP_OK) ESP_LOGW(TAG, "config GATT server not available");
+#endif
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
     nimble_port_freertos_init(host_task);

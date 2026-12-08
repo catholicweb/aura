@@ -52,3 +52,7 @@ esp_err_t big_store_save(const big_profile_t *list, size_t count);
 
 // Loads profiles from NVS (or builds defaults from Kconfig) and starts one BIG per profile.
 esp_err_t big_manager_start(void);
+
+// Copy of the profiles big_manager_start() is running (saved ones, or the Kconfig defaults).
+// Returns how many were copied; 0 before big_manager_start() ran.
+size_t big_manager_active(big_profile_t *out, size_t max);
