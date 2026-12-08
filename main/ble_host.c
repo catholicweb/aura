@@ -17,8 +17,8 @@ static const char *TAG = "ble_host";
 static SemaphoreHandle_t s_sync_sem;
 static bool s_up;
 
-#define ADV_INTERVAL_MS 100
-#define PER_ADV_INTERVAL_MS 100
+#define ADV_INTERVAL_MS CONFIG_AB_AURACAST_ADV_INTERVAL_MS
+#define PER_ADV_INTERVAL_MS CONFIG_AB_AURACAST_PER_ADV_INTERVAL_MS
 
 static void on_reset(int reason) { ESP_LOGW(TAG, "host reset, reason %d", reason); }
 
@@ -128,7 +128,8 @@ esp_err_t ble_host_adv_start(uint8_t handle, uint8_t sid, const uint8_t *ext_dat
         ESP_LOGE(TAG, "ext_adv_start(%u): %d", handle, rc);
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "advertising set %u started (sid %u, secondary PHY %u)", handle, sid, ep.secondary_phy);
+    ESP_LOGI(TAG, "advertising set %u started (sid %u, secondary PHY %u, adv %d ms, periodic %d ms)",
+             handle, sid, ep.secondary_phy, ADV_INTERVAL_MS, PER_ADV_INTERVAL_MS);
     return ESP_OK;
 }
 

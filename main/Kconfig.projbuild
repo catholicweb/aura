@@ -1,4 +1,10 @@
 menu "Audio Bridge"
+    config AB_WIFI_ENABLED
+        bool "Enable Wi-Fi (needed for OTA)"
+        default y
+        help
+            Wi-Fi and Bluetooth share one radio. Turn this off (n) to test whether Wi-Fi traffic
+            is what keeps the Auracast stream from being found. Also disables GitHub OTA.
     config AB_WIFI_SSID
         string "WiFi SSID"
         default ""
@@ -8,6 +14,7 @@ menu "Audio Bridge"
     config AB_OTA_ENABLED
         bool "Enable GitHub OTA"
         default y
+        depends on AB_WIFI_ENABLED
     config AB_OTA_REPO
         string "GitHub repo (owner/name)"
         default "OWNER/REPO"
@@ -158,19 +165,32 @@ menu "Audio Bridge"
         default y
     config AB_AURACAST_BROADCAST_ID
         hex "Fixed 24-bit Broadcast_ID (0 = derive from the Bluetooth MAC)"
-        default 0x112233
+        default 0
         range 0 0xFFFFFF
         help
-            0x112233 is what the JBL Flip 7 advertises. The BIG index is added for the second BIG.
-            Use 0 if several Aura boards are on air at once (they would share the same ID).
+            0 = derived from the Bluetooth MAC (BAP expects a distinct random ID per source, and a
+            receiver may ignore a source whose ID equals its own). 0x112233 is what the JBL Flip 7
+            advertises; set it only to mimic the Flip 7. The BIG index is added for the second BIG.
     choice AB_AURACAST_ADV_SECONDARY_PHY
         prompt "Extended advertising secondary PHY"
-        default AB_AURACAST_ADV_SECONDARY_PHY_2M
+        default AB_AURACAST_ADV_SECONDARY_PHY_1M
         config AB_AURACAST_ADV_SECONDARY_PHY_2M
             bool "LE 2M"
         config AB_AURACAST_ADV_SECONDARY_PHY_1M
             bool "LE 1M (every scanner supports it; try it if the speaker never sees the source)"
     endchoice
+    config AB_AURACAST_ADV_INTERVAL_MS
+        int "Extended advertising interval (ms)"
+        range 20 1000
+        default 50
+        help
+            Shorter = receivers find the source faster (costs a little more radio time).
+    config AB_AURACAST_PER_ADV_INTERVAL_MS
+        int "Periodic advertising interval (ms)"
+        range 20 1000
+        default 50
+        help
+            The periodic train carries the BASE and the BIGInfo a receiver needs to sync to the BIG.
     config AB_AURACAST_CHAN_ALLOC
         int "Audio channel allocation of the BIS (0 = none/mono, 1 = front left, 2 = front right, 3 = both)"
         range 0 3
