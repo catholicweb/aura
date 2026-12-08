@@ -29,6 +29,20 @@ menu "Audio Bridge"
     config AB_AUDIO_TEST_TONE
         bool "Add a 440 Hz test-tone source (no hardware needed)"
         default n
+    config AB_AUDIO_TONE_ONLY
+        bool "Send ONLY the 440 Hz test tone (the microphone is not started at all)"
+        default y
+        help
+            Bring-up switch for the Auracast link: the BIG is fed with a pure 440 Hz tone, so a
+            silent or broken microphone (unverified pins, ES8311 not answering) can never be the
+            reason why nothing is heard. The tone becomes audio source 0, the one every BIG uses.
+            Set it to n (sdkconfig.local: CONFIG_AB_AUDIO_TONE_ONLY=n) to send the microphone.
+    config AB_AUDIO_TONE_FALLBACK
+        bool "If no audio source starts, fall back to the 440 Hz test tone"
+        default y
+        help
+            Without any working source the Auracast broadcast is not even started. With this on,
+            the broadcast still goes on air (with a tone) when the microphone fails to start.
     config AB_MIC_ENABLED
         bool "Enable on-board microphone"
         default y
@@ -126,6 +140,13 @@ menu "Audio Bridge"
         help
             Complete length-type-value structures copied verbatim at the end of the extended
             advertising data (anything else the real JBL source sends). Must stay well formed.
+    config AB_AURACAST_PER_EXTRA_AD_HEX
+        string "Extra AD structures appended to the periodic advertising after the BASE, hex"
+        default "06 FF DF FD 02 02 03"
+        help
+            The Flip 7 sends a second AD structure in its periodic advertising, right after the
+            BASE: 06 FF DF FD 02 02 03 (manufacturer data, id 0xFDDF, payload 02 02 03). It is
+            copied here. Empty = send only the BASE. Must be well-formed length-type-value data.
     config AB_AURACAST_ADV_PBA
         bool "Include the Public Broadcast Announcement (0x1856)"
         default y

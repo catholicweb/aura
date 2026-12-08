@@ -81,6 +81,8 @@ typedef struct {
     uint32_t send_ok, send_fail;
     esp_err_t last_err;          // last esp_ble_audio_bap_stream_send() error in this interval
     bool first_fail_logged;
+    bool len_logged;
+    volatile uint32_t sent_cb;   // SDUs the controller reported as transmitted (stream .sent callback)
 } big_ctx_t;
 
 static big_ctx_t *s_bigs[BIG_MAX];
@@ -173,6 +175,9 @@ static void stream_started_cb(esp_ble_audio_bap_stream_t *stream)
     c->streaming = true;
     ESP_LOGI(TAG, "'%s': BIS streaming (sdu %u, interval %u us)", c->prof.name,
              stream->qos ? stream->qos->sdu : 0, stream->qos ? (unsigned)stream->qos->interval : 0);
+    if (stream->qos && stream->qos->sdu != c->prof.octets_per_frame)
+        ESP_LOGE(TAG, "'%s': stack SDU size %u != LC3 octets per frame %u", c->prof.name,
+                 (unsigned)stream->qos->sdu, (unsigned)c->prof.octets_per_frame);
 }
 
 static void stream_stopped_cb(esp_ble_audio_bap_stream_t *stream, uint8_t reason)
@@ -191,8 +196,24 @@ static void stream_disconnected_cb(esp_ble_audio_bap_stream_t *stream, uint8_t r
     ESP_LOGW(TAG, "'%s': ISO disconnected, reason 0x%02x", c->prof.name, reason);
 }
 
+// Endpoint state of the BIS as the stack sees it (4 = streaming), -1 if unknown.
+static int ep_state(big_ctx_t *c)
+{
+    esp_ble_audio_bap_ep_info_t info = { 0 };
+    if (!c->stream.ep || esp_ble_audio_bap_ep_get_info(c->stream.ep, &info)) return -1;
+    return (int)info.state;
+}
+
+// The controller finished transmitting an SDU (same callback the IDF example paces itself with).
+static void stream_sent_cb(esp_ble_audio_bap_stream_t *stream, void *user_data)
+{
+    big_ctx_t *c = ctx_of(stream);
+    if (c) c->sent_cb++;
+}
+
 static esp_ble_audio_bap_stream_ops_t s_stream_ops = {
     .started = stream_started_cb,
+    .sent = stream_sent_cb,
     .stopped = stream_stopped_cb,
     .disconnected = stream_disconnected_cb,
 };
@@ -271,8 +292,10 @@ static esp_err_t backend_go(big_ctx_t *c)
     uint8_t mfg[64], extra[96];
     int mfg_n = auracast_hex_decode(CONFIG_AB_AURACAST_JBL_MFG_HEX, mfg, sizeof(mfg));
     int extra_n = auracast_hex_decode(CONFIG_AB_AURACAST_EXTRA_AD_HEX, extra, sizeof(extra));
-    if (mfg_n < 0 || extra_n < 0) {
-        ESP_LOGE(TAG, "'%s': AB_AURACAST_JBL_MFG_HEX / AB_AURACAST_EXTRA_AD_HEX is not valid hex "
+    uint8_t per_extra[48];
+    int pextra_n = auracast_hex_decode(CONFIG_AB_AURACAST_PER_EXTRA_AD_HEX, per_extra, sizeof(per_extra));
+    if (mfg_n < 0 || extra_n < 0 || pextra_n < 0) {
+        ESP_LOGE(TAG, "'%s': AB_AURACAST_JBL_MFG_HEX / EXTRA_AD_HEX / PER_EXTRA_AD_HEX is not valid hex "
                       "(or too long)", c->prof.name);
         return ESP_ERR_INVALID_ARG;
     }
@@ -303,12 +326,29 @@ static esp_err_t backend_go(big_ctx_t *c)
         ESP_LOGE(TAG, "'%s': get_base: %s", c->prof.name, esp_err_to_name(e));
         return e;
     }
-    uint8_t per[170];
+    uint8_t per[200];
     if (base_buf.len + 2 > sizeof(per)) return ESP_ERR_INVALID_SIZE;
     per[0] = (uint8_t)(1 + base_buf.len);
     per[1] = 0x16;   // service data, 16-bit UUID
     memcpy(&per[2], base_buf.data, base_buf.len);
     size_t per_n = 2 + base_buf.len;
+    // What the Flip 7 sends after the BASE: one more AD structure in the periodic data, copied
+    // verbatim (AB_AURACAST_PER_EXTRA_AD_HEX).
+    if (pextra_n > 0) {
+        size_t i = 0;
+        while (i < (size_t)pextra_n) {   // must be well-formed AD structures
+            size_t l = per_extra[i];
+            if (l == 0 || i + 1 + l > (size_t)pextra_n) {
+                ESP_LOGE(TAG, "'%s': AB_AURACAST_PER_EXTRA_AD_HEX is not a well-formed AD sequence",
+                         c->prof.name);
+                return ESP_ERR_INVALID_ARG;
+            }
+            i += 1 + l;
+        }
+        if (per_n + (size_t)pextra_n > sizeof(per)) return ESP_ERR_INVALID_SIZE;
+        memcpy(&per[per_n], per_extra, (size_t)pextra_n);
+        per_n += (size_t)pextra_n;
+    }
 
     // Cross-check against our own BASE builder (useful when a receiver does not like it).
     uint8_t own[255];
@@ -322,6 +362,11 @@ static esp_err_t backend_go(big_ctx_t *c)
     auracast_describe_ext_adv(adv, adv_n, log_emit, NULL);
     ESP_LOGI(TAG, "'%s': what we advertise (periodic advertising, BASE from the stack):", c->prof.name);
     auracast_describe_base(per, per_n, log_emit, NULL);
+    if (pextra_n > 0) {
+        ESP_LOGI(TAG, "'%s': periodic advertising also carries, after the BASE (copied from the Flip 7):",
+                 c->prof.name);
+        auracast_describe_ext_adv(per_extra, (size_t)pextra_n, log_emit, NULL);
+    }
 
     e = ble_host_adv_start(c->adv_handle, (uint8_t)c->big_idx, adv, adv_n, per, per_n,
                            c->prof.tx_power_dbm);
@@ -387,7 +432,7 @@ static void big_task(void *arg)
     const bool dry = false;
 #endif
 
-    uint32_t frames = 0, errors = 0, paced = 0;
+    uint32_t frames = 0, errors = 0, paced = 0, starved = 0;
     int64_t enc_us_sum = 0, enc_us_max = 0, t_log = esp_timer_get_time();
     // Send schedule: the BIG carries exactly one SDU per frame_us. Anything faster only piles up
     // in the controller queue (IsoFlowCtrl[queued=...] growing, then IsoTxNowNoMem).
@@ -397,15 +442,28 @@ static void big_task(void *arg)
     for (;;) {
         // The capture ring paces this loop (one frame of PCM every frame_us).
         size_t have = 0;
-        while (have < n) have += audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
+        while (have < n) {
+            size_t g = audio_source_read(c->src, c->reader, pcm + have, n - have, 100);
+            have += g;
+            if (g) {
+                starved = 0;
+            } else if (++starved % 50 == 10) {   // after 1 s, then every 5 s
+                ESP_LOGE(TAG, "'%s': audio source '%s' delivered NO audio for %u s, so nothing can be "
+                              "sent (did the capture driver start? see the audio_in log)",
+                         c->prof.name, c->src->name, (unsigned)(starved / 10));
+            }
+        }
         if (!c->streaming && !dry) {
             next_due = 0;
             // Nobody to send to yet: drop the audio, but say what we are waiting for.
             if (esp_timer_get_time() - t_log >= 5000000) {
-                ESP_LOGI(TAG, "'%s': %s", c->prof.name,
-                         c->source_ready
-                             ? "on air, no receiver streaming yet (speaker in Auracast receive mode?)"
-                             : "BLE source not running (see earlier errors)");
+                if (c->source_ready)
+                    ESP_LOGW(TAG, "'%s': BIS is not streaming yet (stack endpoint state %d, 4 = streaming): "
+                                  "nothing is going out. A speaker that is not listening does NOT cause "
+                                  "this, a broadcast streams without receivers",
+                             c->prof.name, ep_state(c));
+                else
+                    ESP_LOGI(TAG, "'%s': BLE source not running (see earlier errors)", c->prof.name);
                 t_log = esp_timer_get_time();
             }
             continue;
@@ -431,6 +489,18 @@ static void big_task(void *arg)
             errors++;
             continue;
         }
+        if (len != c->prof.octets_per_frame) {
+            // The BASE promises octets_per_frame per SDU: a different size would be garbage for the
+            // speaker's decoder, so it is dropped instead of sent.
+            errors++;
+            if (!c->len_logged) {
+                c->len_logged = true;
+                ESP_LOGE(TAG, "'%s': LC3 encoder produced %u B but the BASE says %u B per frame, "
+                              "dropping these frames (check the encoder bitrate/nbyte config)",
+                         c->prof.name, (unsigned)len, (unsigned)c->prof.octets_per_frame);
+            }
+            continue;
+        }
         frames++;
         enc_us_sum += dt;
         if (dt > enc_us_max) enc_us_max = dt;
@@ -450,6 +520,16 @@ static void big_task(void *arg)
                          c->prof.name, (unsigned)c->send_fail, esp_err_to_name(c->last_err),
                          (unsigned)c->last_err, (unsigned)esp_get_free_heap_size(),
                          (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            {
+                uint32_t cb = c->sent_cb;
+                c->sent_cb = 0;
+                ESP_LOGI(TAG, "'%s': controller reported %u SDU(s) transmitted (BIS state %d, 4 = streaming)",
+                         c->prof.name, (unsigned)cb, ep_state(c));
+                if (c->send_ok && !cb)
+                    ESP_LOGW(TAG, "'%s': stream_send accepted %u SDUs but the controller reported none "
+                                  "as transmitted: nothing is probably going out",
+                             c->prof.name, (unsigned)c->send_ok);
+            }
             {
                 int64_t tn = esp_timer_get_time();
                 uint64_t smp = (uint64_t)c->src->samples_in;
