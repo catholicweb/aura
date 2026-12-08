@@ -37,6 +37,10 @@ Pendiente (hace falta la placa o ver la API):
 2. Si no aparece: probar otro `AB_AURACAST_JBL_TAG`, y después 24 kHz (hace falta el ASRC).
 3. Anotar aquí qué combinación funciona.
 
+### Prueba SQ 24 kHz (`AB_AURACAST_QUALITY`)
+Por defecto el broadcast sale ahora en **calidad estándar 24 kHz** (10 ms, 60 octetos, 48 kbps, BAP 24_2): el PBA pasa solo a `0x02` (SQ) y el BASE a 24 kHz; la captura va también a 24 kHz (no hay remuestreo). El BIS lleva **Audio Channel Allocation = front left** (`0x00000001`, como el BIS 1 del Flip 7). Se vuelve a 48 kHz con `AB_AURACAST_QUALITY_HQ_48` (borrar `sdkconfig`; los perfiles guardados en NVS tienen prioridad).
+**No se han quitado** los datos de fabricante de Harman (`0x0057` / `0xFDDF`): varias fuentes y la captura del Flip 7 indican que el JBL ignora el broadcast sin ellos. Si el 24 kHz no cambia nada, probar con `AB_AURACAST_JBL_MFG_HEX` / `AB_AURACAST_PER_EXTRA_AD_HEX` vacíos como experimento aparte. El anuncio extendido ocupa unos 50 bytes, lejos del límite, así que no hay encadenamiento AUX_ADV_IND por tamaño.
+
 ### Captura del Flip 7 en modo fuente (escáner) y qué copiamos
 - Igual que nosotros: datos Harman (`57 00` + 16 ceros + `DF FD`), PBA 0x04, apariencia 0x0885, nombre de broadcast, PHY 1M/2M, periódico 100 ms, LC3 48 kHz / 10 ms / 100 octetos.
 - Copiado: presentation delay **80 ms**, **Codec Frame Blocks per SDU = 1** (`02 05 01`), contexto **0x0005**, **Complete Local Name** (0x09), Broadcast ID fijo **0x112233** (`AB_AURACAST_BROADCAST_ID`, 0 = derivar de la MAC) y tramas de **10 ms** también en el preset de baja latencia.

@@ -7,6 +7,18 @@
 
 static const char *TAG = "big_mgr";
 
+// Auracast quality (Kconfig): sampling rate + LC3 octets per 10 ms frame. The capture rate
+// (CONFIG_AB_AUDIO_SAMPLE_RATE) follows the same choice because there is no resampler yet.
+static void apply_quality(big_profile_t *p)
+{
+    p->sample_rate = CONFIG_AB_AUDIO_SAMPLE_RATE;
+#if CONFIG_AB_AURACAST_QUALITY_SQ_24
+    p->octets_per_frame = 60;   // BAP 24_2: 48 kbps
+#elif CONFIG_AB_AURACAST_QUALITY_SQ_16
+    p->octets_per_frame = 40;   // BAP 16_2: 32 kbps
+#endif                          // HQ 48 kHz: the preset's 100 octets (80 kbps)
+}
+
 esp_err_t big_manager_start(void)
 {
     big_profile_t list[BIG_MAX];
@@ -26,6 +38,7 @@ esp_err_t big_manager_start(void)
         big_profile_preset(BIG_PRESET_LONG_RANGE, CONFIG_AB_AURACAST_NAME " Far",
                            CONFIG_AB_AURACAST_LANG, &list[n++]);
 #endif
+        for (size_t i = 0; i < n; i++) apply_quality(&list[i]);
     }
 
     int started = 0;

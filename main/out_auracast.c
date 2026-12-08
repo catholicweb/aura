@@ -109,8 +109,9 @@ static esp_err_t build_codec_cfg(big_ctx_t *c)
     if (!freq_code(p->sample_rate, &fs)) return ESP_ERR_INVALID_ARG;
     uint8_t fd = p->frame_us == 7500 ? ESP_BLE_AUDIO_CODEC_CFG_DURATION_7_5
                                      : ESP_BLE_AUDIO_CODEC_CFG_DURATION_10;
-    // Codec_Specific_Configuration LTVs. By default no channel allocation: a BIS without one is
-    // mono, which the speaker plays on all its drivers (AB_AURACAST_CHAN_ALLOC sets one).
+    // Codec_Specific_Configuration LTVs. By default the BIS is front left (like BIS 1 of the
+    // Flip 7); AB_AURACAST_CHAN_ALLOC = 0 sends none: a BIS without one is mono, which the
+    // speaker plays on all its drivers.
     const uint8_t data[] = {
         2, LTV_CODEC_FREQ, fs,
         2, LTV_CODEC_DURATION, fd,
