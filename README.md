@@ -21,6 +21,9 @@ Roadmap and status: see `TODO.md`.
 ## Auracast diagnostics
 Set `CONFIG_AB_AURACAST_SCAN=y` (see `sdkconfig.local.example`), put the JBL Flip 7 in Auracast source mode and read the `scan` log: it shows everything the speaker advertises so it can be copied (`docs/auracast-notes.md`, section 6).
 
+## USB output
+Plug the Flip 7 USB-C into the board's USB-A (OTG host) port with a USB-A to USB-C cable. With `CONFIG_AB_AUDIO_TEST_TONE=y` it plays the 440 Hz tone; otherwise it plays the mic. Read the `usb_out` log: it lists VID/PID, every audio format the speaker offers and warns if the speaker is UAC 2.0 (`usb_host_uac` only speaks UAC 1.0).
+
 ## Notes
 - Local builds are `0.0.0-dev`. Set `CONFIG_AB_OTA_ENABLED=n` in `sdkconfig.local` while developing over USB so it is not overwritten.
 - Next hardening step: signed app images so only your builds are accepted.

@@ -2,6 +2,7 @@
 #include "auracast_scan.h"
 #include "big_profile.h"
 #include "out_auracast.h"
+#include "usb_out.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -64,5 +65,11 @@ void app_main(void)
         if (sc != ESP_OK) ESP_LOGE(TAG, "Auracast scanner NOT running: %s", esp_err_to_name(sc));
     }
 #endif
-    // TODO: USB, DSP, BLE config...
+#if CONFIG_AB_USB_ENABLED
+    if (a == ESP_OK) {
+        esp_err_t u = usb_out_start();
+        if (u != ESP_OK) ESP_LOGE(TAG, "USB output NOT running: %s", esp_err_to_name(u));
+    }
+#endif
+    // TODO: DSP, BLE config...
 }

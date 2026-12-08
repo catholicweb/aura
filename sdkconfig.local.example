@@ -16,3 +16,10 @@ CONFIG_AB_WIFI_PASS="your-pass"
 
 # Exercise the pipeline with a 440 Hz tone instead of the mic:
 # CONFIG_AB_AUDIO_TEST_TONE=y
+
+# USB output (USB-A port of the board -> USB-C of the Flip 7). With the tone enabled above it
+# plays the 440 Hz tone on USB (CONFIG_AB_USB_PREFER_TONE=y is the default). Read the 'usb_out' log:
+# it prints VID/PID, every audio alt setting the speaker offers, and warns if it is UAC 2.0.
+# CONFIG_AB_USB_ENABLED=n
+# If the USB-A port has no 5 V, find the board's VBUS switch pin and set it:
+# CONFIG_AB_USB_VBUS_GPIO=-1
