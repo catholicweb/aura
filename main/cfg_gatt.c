@@ -10,7 +10,6 @@
 #include "app_cfg.h"
 #include "ble_host.h"
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "host/ble_hs.h"
 #include "sdkconfig.h"
 #include "services/gap/ble_svc_gap.h"
@@ -203,7 +202,7 @@ static esp_err_t adv_setup(void)
     p.connectable = 1;
     p.scannable = 1;
     p.legacy_pdu = 1;
-    p.own_addr_type = BLE_OWN_ADDR_RANDOM;   // own address: see below, not the one the Auracast broadcast uses
+    p.own_addr_type = BLE_OWN_ADDR_PUBLIC;
     p.primary_phy = BLE_HCI_LE_PHY_1M;
     p.secondary_phy = BLE_HCI_LE_PHY_1M;
     p.tx_power = 127;
@@ -215,21 +214,6 @@ static esp_err_t adv_setup(void)
         ESP_LOGE(TAG, "adv configure: %d (is CONFIG_BT_NIMBLE_MAX_EXT_ADV_INSTANCES >= 3? delete sdkconfig)", rc);
         return ESP_FAIL;
     }
-    // The Auracast broadcast already advertises from the public address. Two advertisers under one address
-    // are merged into a single device by Android scanners (nRF Connect, Chrome), so the config server was
-    // hidden behind "Aura". It gets its own static random address, derived from the Bluetooth MAC so it
-    // stays the same across reboots (bonds keep working).
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_BT);
-    ble_addr_t ra = { .type = BLE_ADDR_RANDOM };
-    for (int i = 0; i < 6; i++) ra.val[i] = mac[5 - i];   // NimBLE stores addresses least significant byte first
-    ra.val[5] |= 0xC0;                                     // static random address: two top bits set
-    if ((rc = ble_gap_ext_adv_set_addr(ADV_HANDLE, &ra))) {
-        ESP_LOGE(TAG, "adv set address: %d", rc);
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "config server address %02x:%02x:%02x:%02x:%02x:%02x (random), name '%s'", ra.val[5], ra.val[4],
-             ra.val[3], ra.val[2], ra.val[1], ra.val[0], app_cfg_device_name());
     uint8_t ad[5 + 16] = { 2, 0x01, 0x06, 17, 0x07 };   // flags + complete list of 128-bit UUIDs
     memcpy(ad + 5, s_svc_uuid_le, 16);
     struct os_mbuf *m = mb(ad, sizeof(ad));
