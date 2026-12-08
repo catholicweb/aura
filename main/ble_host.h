@@ -10,6 +10,10 @@
 // Must run after nvs_flash_init(). WiFi may already be running (software coexistence).
 esp_err_t ble_host_start(void);
 
+// esp_ble_audio_common_start(NULL), once: commits the GATT table (ble_gatts_start). Idempotent. Services must be
+// added before it (cfg_gatt_add_services does that in ble_host_start); a second commit would drop them.
+esp_err_t ble_host_audio_start(void);
+
 // Starts a non-connectable extended advertising set `handle` with periodic advertising.
 //   ext_data / per_data: complete AD structures (length-type-value).
 //   tx_power_dbm: 127 = controller default.

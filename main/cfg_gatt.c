@@ -256,18 +256,6 @@ static void gatt_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
 esp_err_t cfg_gatt_init(void)
 {
     ble_hs_cfg.gatts_register_cb = gatt_register_cb;
-    ble_svc_gap_init();
-    ble_svc_gatt_init();
-    int rc = ble_gatts_count_cfg(s_svcs);
-    if (rc) ESP_LOGE(TAG, "ble_gatts_count_cfg failed: %d", rc);
-    else if ((rc = ble_gatts_add_svcs(s_svcs))) ESP_LOGE(TAG, "ble_gatts_add_svcs failed: %d", rc);
-    if (rc) {
-        ESP_LOGE(TAG, "GATT services not registered: %d", rc);
-        return ESP_FAIL;
-    }
-    s_gatt_ok = true;
-    ble_svc_gap_device_name_set(app_cfg_device_name());
-    ble_att_set_preferred_mtu(512);
 
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_sc = 1;
@@ -286,17 +274,39 @@ esp_err_t cfg_gatt_init(void)
     return ESP_OK;
 }
 
+// Called by ble_host_start() right after esp_ble_audio_common_init(). The BLE Audio library adds its own
+// GAP service there, and its esp_ble_audio_common_start() then commits the GATT table with ble_gatts_start(),
+// which rebuilds the table from the services added since the previous start. A service added before the
+// host started is therefore dropped (the phone saw only 0x1800). Ours is added in between.
+esp_err_t cfg_gatt_add_services(void)
+{
+    int rc = ble_gatts_count_cfg(s_svcs);
+    if (rc) ESP_LOGE(TAG, "ble_gatts_count_cfg failed: %d", rc);
+    else if ((rc = ble_gatts_add_svcs(s_svcs))) ESP_LOGE(TAG, "ble_gatts_add_svcs failed: %d", rc);
+    if (rc) {
+        ESP_LOGE(TAG, "GATT services not registered: %d", rc);
+        return ESP_FAIL;
+    }
+    s_gatt_ok = true;
+    ble_svc_gap_device_name_set(app_cfg_device_name());
+    ble_att_set_preferred_mtu(512);   // the audio library lowers it to 128; the page sends larger chunks
+    return ESP_OK;
+}
+
 esp_err_t cfg_gatt_start(void)
 {
-    esp_err_t e = ble_host_start();   // idempotent; the first caller also registers our services
+    esp_err_t e = ble_host_start();   // idempotent; the first caller also adds our services (cfg_gatt_add_services)
     if (e != ESP_OK) return e;
     if (!s_gatt_ok) {   // do not advertise a service the board cannot serve
         ESP_LOGE(TAG, "config service was not registered (see the error above): not advertising it");
         return ESP_ERR_INVALID_STATE;
     }
+    e = ble_host_audio_start();   // commits the GATT table; no-op if the Auracast bring-up already did
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "GATT table not started: %s", esp_err_to_name(e));
+        return e;
+    }
     e = adv_setup();
-    if (e != ESP_OK) return e;
-    adv_start();
     ESP_LOGI(TAG, "config server advertising as '%s'", app_cfg_device_name());
     return ESP_OK;
 }

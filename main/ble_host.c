@@ -48,7 +48,8 @@ esp_err_t ble_host_start(void)
         return e;
     }
 #if CONFIG_AB_CFG_GATT
-    // Services and security settings must be in place before the host task starts.
+    // Security settings must be in place before the host task starts. The GATT service itself is added
+    // after esp_ble_audio_common_init() below: that call rebuilds the GATT table.
     if (cfg_gatt_init() != ESP_OK) ESP_LOGW(TAG, "config GATT server not available");
 #endif
     ble_hs_cfg.reset_cb = on_reset;
@@ -63,8 +64,21 @@ esp_err_t ble_host_start(void)
         ESP_LOGE(TAG, "esp_ble_audio_common_init: %s", esp_err_to_name(e));
         return e;
     }
+#if CONFIG_AB_CFG_GATT
+    if (cfg_gatt_add_services() != ESP_OK) ESP_LOGW(TAG, "config GATT server not available");
+#endif
     s_up = true;
     return ESP_OK;
+}
+
+static bool s_audio_started;
+
+esp_err_t ble_host_audio_start(void)
+{
+    if (s_audio_started) return ESP_OK;   // a second ble_gatts_start() would drop the services again
+    esp_err_t e = esp_ble_audio_common_start(NULL);
+    if (e == ESP_OK) s_audio_started = true;
+    return e;
 }
 
 static int gap_event_cb(struct ble_gap_event *event, void *arg) { return 0; }

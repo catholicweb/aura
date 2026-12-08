@@ -618,7 +618,7 @@ esp_err_t out_auracast_go(void)
 {
     if (s_nbigs == 0) return ESP_ERR_INVALID_STATE;
 
-    esp_err_t e = esp_ble_audio_common_start(NULL);
+    esp_err_t e = ble_host_audio_start();
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "esp_ble_audio_common_start: %s", esp_err_to_name(e));
 #ifndef CONFIG_AB_AURACAST_DRY_RUN
