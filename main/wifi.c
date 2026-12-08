@@ -2,10 +2,54 @@
 #include <string.h>
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_log.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "nvs.h"
 #include "sdkconfig.h"
+
+static const char *TAG = "wifi";
+#define NVS_NS "wifi"
+
+// Wi-Fi credentials live in NVS, which an OTA update does not touch (the app partitions change,
+// the NVS partition does not). Images built by CI have empty CONFIG_AB_WIFI_* values, so they
+// must read what an earlier USB-flashed local build stored.
+//  - Kconfig SSID set (local build): saved to NVS when it differs, then used.
+//  - Kconfig SSID empty (CI/OTA build): taken from NVS.
+static void load_creds(char *ssid, size_t ssid_cap, char *pass, size_t pass_cap)
+{
+    ssid[0] = pass[0] = 0;
+    nvs_handle_t h;
+    if (CONFIG_AB_WIFI_SSID[0]) {
+        strlcpy(ssid, CONFIG_AB_WIFI_SSID, ssid_cap);
+        strlcpy(pass, CONFIG_AB_WIFI_PASS, pass_cap);
+        if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            char old_s[33] = "", old_p[65] = "";
+            size_t ls = sizeof(old_s), lp = sizeof(old_p);
+            nvs_get_str(h, "ssid", old_s, &ls);
+            nvs_get_str(h, "pass", old_p, &lp);
+            if (strcmp(old_s, ssid) || strcmp(old_p, pass)) {
+                if (nvs_set_str(h, "ssid", ssid) == ESP_OK && nvs_set_str(h, "pass", pass) == ESP_OK &&
+                    nvs_commit(h) == ESP_OK)
+                    ESP_LOGI(TAG, "credentials for '%s' saved to NVS (they survive OTA updates)", ssid);
+                else
+                    ESP_LOGW(TAG, "could not save credentials to NVS");
+            }
+            nvs_close(h);
+        }
+        return;
+    }
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t ls = ssid_cap, lp = pass_cap;
+        if (nvs_get_str(h, "ssid", ssid, &ls) != ESP_OK) ssid[0] = 0;
+        if (nvs_get_str(h, "pass", pass, &lp) != ESP_OK) pass[0] = 0;
+        nvs_close(h);
+    }
+    if (ssid[0]) ESP_LOGI(TAG, "using credentials for '%s' from NVS", ssid);
+    else ESP_LOGE(TAG, "no Wi-Fi credentials: build once over USB with CONFIG_AB_WIFI_SSID/PASS set "
+                       "(sdkconfig.local) so they are stored in NVS");
+}
 
 #define GOT_IP_BIT BIT0
 static EventGroupHandle_t s_ev;
@@ -35,8 +79,10 @@ esp_err_t net_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
 
     wifi_config_t wc = {0};
-    strlcpy((char *)wc.sta.ssid, CONFIG_AB_WIFI_SSID, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, CONFIG_AB_WIFI_PASS, sizeof(wc.sta.password));
+    char ssid[33], pass[65];
+    load_creds(ssid, sizeof(ssid), pass, sizeof(pass));
+    strlcpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, pass, sizeof(wc.sta.password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     return esp_wifi_start();
