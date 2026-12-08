@@ -18,3 +18,10 @@ CONFIG_AB_WIFI_PASS="your-pass"
 # To send the microphone instead:
 # CONFIG_AB_AUDIO_TONE_ONLY=n
 # (CONFIG_AB_AUDIO_TEST_TONE=y only adds the tone as an extra source; the BIG still uses source 0.)
+
+# USB output (USB-A port of the board -> USB-C of the Flip 7). By default it plays the same 440 Hz
+# tone as the BIG (CONFIG_AB_USB_PREFER_TONE=y). Read the 'usb_out' log: it prints VID/PID, every
+# audio alt setting the speaker offers, and warns if it is UAC 2.0.
+# CONFIG_AB_USB_ENABLED=n
+# If the USB-A port has no 5 V, find the board's VBUS switch pin and set it:
+# CONFIG_AB_USB_VBUS_GPIO=-1

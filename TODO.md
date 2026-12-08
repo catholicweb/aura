@@ -32,7 +32,9 @@ Estado: ✅ Fase 0 hecha (OTA desde GitHub + rollback). Fases 1-4 preparadas sin
 - [ ] Medir latencia extremo a extremo de cada preset
 
 ## Fase 5 — Salida USB
-- [ ] Anfitrión USB (clase de audio, UAC) que envía el audio al USB-C del Flip 7 con la menor latencia posible (el USB-A de la placa va al OTG como host, justo lo que hace falta; falta ver qué formatos acepta el Flip 7)
+- [~] Anfitrión USB (clase de audio, UAC 1.0 con `espressif/usb_host_uac`) que envía el audio al USB-C del Flip 7 (`usb_out.c`; el USB-A de la placa va al OTG como host; elige formato entre los que anuncie el altavoz: 16/24/32 bits, mono/estéreo; compila en CI, sin probar en la placa)
+- [ ] Probar con el Flip 7 real: ¿enumera? El log `usb_out` imprime VID/PID y cada alt setting. Si es UAC 2.0 el componente no lo ve (la sonda lo avisa) y habría que escribir un cliente UAC 2.0 propio
+- [ ] Comprobar que el puerto USB-A da 5 V (si no, `CONFIG_AB_USB_VBUS_GPIO` con el pin del interruptor de VBUS, mirar el esquemático)
 - [ ] Ajustar tamaños de buffer/paquete; medir latencia como monitor de escenario
 - [ ] Reloj/ASRC entre USB y captura (usar el ASRC por hardware del S31)
 
