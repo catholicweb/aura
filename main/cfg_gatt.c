@@ -16,6 +16,11 @@
 #include "services/gatt/ble_svc_gatt.h"
 #include "store/config/ble_store_config.h"
 
+// Defined in NimBLE's store/config component but not declared in any public header
+// (the ESP-IDF NimBLE examples declare it by hand too). GCC 14 treats the implicit
+// declaration as an error.
+void ble_store_config_init(void);
+
 static const char *TAG = "cfg_gatt";
 
 #define ADV_HANDLE 2   // sets 0 and 1 belong to the BIGs (out_auracast.c: adv_handle = big_idx)
