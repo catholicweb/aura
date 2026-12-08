@@ -21,8 +21,13 @@ menu "Audio Bridge"
     config AB_OTA_INTERVAL_MIN
         int "Update check interval (minutes)"
         default 15
+    # Not user-editable: follows AB_AURACAST_QUALITY (there is no resampler, so the capture rate
+    # must equal the BIG sample rate). 48 kHz when Auracast is off (USB output etc.).
     config AB_AUDIO_SAMPLE_RATE
-        int "Capture sample rate (Hz)"
+        int
+        default 48000 if !AB_AURACAST_ENABLED
+        default 24000 if AB_AURACAST_QUALITY_SQ_24
+        default 16000 if AB_AURACAST_QUALITY_SQ_16
         default 48000
     config AB_AUDIO_FRAME_MS
         int "Capture chunk size (ms)"
@@ -192,9 +197,12 @@ menu "Audio Bridge"
         help
             The periodic train carries the BASE and the BIGInfo a receiver needs to sync to the BIG.
     config AB_AURACAST_CHAN_ALLOC
-        int "Audio channel allocation of the BIS (0 = none/mono, 1 = front left, 2 = front right, 3 = both)"
+        int "Audio channel allocation of the BIS (0 = none, 1 = front left, 2 = front right, 3 = both)"
         range 0 3
-        default 0
+        default 1
+        help
+            1 = front left, like BIS 1 of the Flip 7. 3 (both) only makes sense for a stereo BIS,
+            and the LC3 encoder here is mono, so do not use it. 0 = no allocation LTV at all.
     choice AB_AURACAST_CONTEXT
         prompt "Streaming audio context in the BASE metadata"
         default AB_AURACAST_CONTEXT_MEDIA_UNSPEC
@@ -204,6 +212,21 @@ menu "Audio Bridge"
             bool "Media (0x0004)"
         config AB_AURACAST_CONTEXT_UNSPECIFIED
             bool "Unspecified (0x0001)"
+    endchoice
+    choice AB_AURACAST_QUALITY
+        prompt "Auracast audio quality (LC3 sampling rate)"
+        default AB_AURACAST_QUALITY_SQ_24
+        help
+            Public Broadcast Profile: every Auracast receiver must support Standard Quality (16/24 kHz);
+            High Quality (48 kHz) is optional. The Public Broadcast Announcement feature byte and the
+            BASE follow this choice. The capture rate follows it too (no resampler yet).
+            Delete `sdkconfig` after changing it, and note that profiles saved in NVS win over it.
+        config AB_AURACAST_QUALITY_SQ_24
+            bool "Standard quality: 24 kHz, 10 ms, 60 octets (48 kbps, BAP 24_2)"
+        config AB_AURACAST_QUALITY_SQ_16
+            bool "Standard quality: 16 kHz, 10 ms, 40 octets (32 kbps, BAP 16_2)"
+        config AB_AURACAST_QUALITY_HQ_48
+            bool "High quality: 48 kHz, 10 ms, 100 octets (80 kbps, BAP 48_2; what the Flip 7 sends)"
     endchoice
     choice AB_AURACAST_PRESET
         prompt "Preset of the main BIG"
