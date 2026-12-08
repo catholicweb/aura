@@ -259,6 +259,19 @@ static void gatt_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
 esp_err_t cfg_gatt_init(void)
 {
     ble_hs_cfg.gatts_register_cb = gatt_register_cb;
+    // Same startup order as before: GAP, GATT and our service are registered before the host starts.
+    // The BLE Audio library rebuilds the table later, so cfg_gatt_add_services() adds ours again.
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    int rc = ble_gatts_count_cfg(s_svcs);
+    if (rc) ESP_LOGE(TAG, "ble_gatts_count_cfg failed: %d", rc);
+    else if ((rc = ble_gatts_add_svcs(s_svcs))) ESP_LOGE(TAG, "ble_gatts_add_svcs failed: %d", rc);
+    if (rc) {
+        ESP_LOGE(TAG, "GATT services not registered: %d", rc);
+        return ESP_FAIL;
+    }
+    ble_svc_gap_device_name_set(app_cfg_device_name());
+    ble_att_set_preferred_mtu(512);
 
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_sc = 1;
