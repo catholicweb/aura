@@ -34,8 +34,8 @@ void big_profile_preset(big_preset_t preset, const char *name, const char *lang,
         out->frame_us = 10000;                // 7.5 ms is not supported by every receiver
         out->octets_per_frame = 100;          // 80 kbps
         out->rtn = 2;
-        out->max_transport_latency_ms = 20;
-        out->presentation_delay_us = 20000;
+        out->max_transport_latency_ms = 10;   // BAP x_2_1 low-latency sets
+        out->presentation_delay_us = 40000;   // every broadcast sink must support 40 ms
         out->phy = BIG_PHY_2M;
         break;
     }

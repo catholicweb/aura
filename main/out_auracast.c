@@ -477,7 +477,7 @@ static void big_task(void *arg)
             // Never submit more than one SDU per frame_us (half a frame of jitter allowed).
             int64_t now = esp_timer_get_time();
             const int64_t fu = c->prof.frame_us;
-            if (next_due == 0 || now > next_due + 4 * fu) next_due = now;   // start / after a stall
+            if (next_due == 0 || now > next_due + fu) next_due = now;   // start / after a stall
             if (now < next_due - fu / 2) {
                 paced++;
                 continue;
