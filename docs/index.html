@@ -134,13 +134,15 @@ const newBig = n => ({name:n?"Aura "+(n+1):"Aura",lang:"eng",src:0,rate:48000,..
 
 /* ---------- state ---------- */
 let cfg = {v:1,sys:{name:"aura",usb:true,auracast:true},bigs:[newBig(0)]};
-let status = {src:[{i:0,n:"tone-440",hz:48000}],maxbig:2};
+let status = {src:[],maxbig:2};   // sources are only ever what the board reports
+let statusFailed = false;
 let dev=null, chr={}, demo=false, dirty=false, chain=Promise.resolve(), poll=null;
 const $ = id => document.getElementById(id);
 const log = m => { const l=$("log"); l.textContent = new Date().toLocaleTimeString()+"  "+m+"\n"+l.textContent.slice(0,3000); };
 const touch = () => { dirty=true; $("btnApply").textContent="Apply •"; };
 const q = fn => (chain = chain.then(fn, fn));      // Web Bluetooth allows one GATT operation at a time
-const srcHz = i => (status.src.find(s=>s.i===i)||{}).hz || 48000;
+const srcHz = i => (status.src.find(s=>s.i===i)||{}).hz;   // undefined until the status is read
+const OCTETS = {16000:40,24000:60,48000:100};             // BAP standard sizes for 10 ms frames
 
 /* ---------- UI ---------- */
 function field(f, b, onchg){
@@ -150,6 +152,7 @@ function field(f, b, onchg){
   if(f.type==="src"){
     el=document.createElement("select");
     status.src.forEach(s=>{const o=document.createElement("option");o.value=s.i;o.textContent=`${s.n} (${s.hz} Hz)`;el.appendChild(o)});
+    if(!status.src.length){const o=document.createElement("option");o.value=b[f.k];o.textContent="not read from the board";el.appendChild(o)}
     el.value=b[f.k];
   } else if(f.type==="select"||f.type==="bool"){
     el=document.createElement("select");
@@ -180,20 +183,20 @@ function renderBigs(){
   $("ac_on").onchange=e=>{cfg.sys.auracast=e.target.checked;touch()};
   const c=$("bigs"); c.innerHTML="";
   cfg.bigs.forEach((b,i)=>{
-    b.rate=srcHz(b.src);
+    b.rate=srcHz(b.src)??b.rate;
     const d=document.createElement("details"); d.className="big"; d.open=i===0;
     d.innerHTML=`<summary>BIG ${i+1}: ${b.name}</summary>`;
     const pr=document.createElement("div"); pr.className="row"; pr.style.margin="10px 0";
     [["interop","Interop"],["low","Low latency"],["far","Long range"]].forEach(([k,t])=>{
       const x=document.createElement("button"); x.textContent=t;
-      x.onclick=()=>{Object.assign(b,PRESETS[k]);touch();renderBigs()}; pr.appendChild(x);
+      x.onclick=()=>{Object.assign(b,PRESETS[k]);b.octets=OCTETS[b.rate]||b.octets;touch();renderBigs()}; pr.appendChild(x);
     });
     d.appendChild(pr);
     const g=document.createElement("div"); g.className="grid";
     BIG_FIELDS.forEach(f=>g.appendChild(field(f,b,v=>{
       b[f.k]=v;
       if(f.k==="name") d.querySelector("summary").textContent=`BIG ${i+1}: ${v}`;
-      if(f.k==="src") b.rate=srcHz(v);
+      if(f.k==="src") b.rate=srcHz(v)??b.rate;
     })));
     d.appendChild(g);
     if(cfg.bigs.length>1){
@@ -203,7 +206,7 @@ function renderBigs(){
     c.appendChild(d);
   });
   $("btnAddBig").disabled = cfg.bigs.length >= (status.maxbig||2);
-  $("btnAddBig").onclick=()=>{cfg.bigs.push(newBig(cfg.bigs.length));touch();renderBigs()};
+  $("btnAddBig").onclick=()=>{const b=newBig(cfg.bigs.length);b.octets=OCTETS[srcHz(b.src)]||b.octets;cfg.bigs.push(b);touch();renderBigs()};
 }
 function renderSys(){
   $("sys_name").value=cfg.sys.name;
@@ -240,7 +243,12 @@ async function writeBig(ch, bytes){           // framing: 3 = whole, 1 = first, 
 }
 async function readStatus(){
   if(demo) return;
-  try{ status=JSON.parse(DEC.decode(await q(()=>chr.st.readValue()))); renderStatus(); }catch(e){}
+  try{
+    const old=JSON.stringify(status.src);
+    status=JSON.parse(DEC.decode(await q(()=>chr.st.readValue())));
+    statusFailed=false; renderStatus();
+    if(JSON.stringify(status.src)!==old) renderBigs();
+  }catch(e){ if(!statusFailed) log("status read failed: "+e.message); statusFailed=true; }
 }
 async function readCfg(){
   if(demo){log("demo: nothing to read");return}
@@ -248,6 +256,7 @@ async function readCfg(){
   cfg=JSON.parse(DEC.decode(v));
   dirty=false; $("btnApply").textContent="Apply";
   await readStatus(); renderAll(); log("configuration read");
+  $("btnApply").disabled=$("btnSave").disabled=false;
 }
 async function connect(){
   if(!navigator.bluetooth){log("Web Bluetooth not available in this browser");return}
@@ -257,7 +266,9 @@ async function connect(){
     const srv=await dev.gatt.connect();
     const svc=await srv.getPrimaryService(UUID.svc);
     for(const k of ["cfg","cmd","st","sec"]) chr[k]=await svc.getCharacteristic(UUID[k]);
+    status={src:[],maxbig:2};
     setConn(true,dev.name||"aura"); log("connected");
+    $("btnApply").disabled=$("btnSave").disabled=true;   // nothing to send until the board's config is read
     await readCfg();
   }catch(e){log("connect: "+e.message)}
 }
@@ -275,18 +286,31 @@ $("btnDemo").onclick=()=>{
   setConn(true,"Demo (no board)"); renderAll(); log("demo mode");
 };
 $("btnRead").onclick=()=>readCfg().catch(e=>log("read: "+e.message));
-$("btnApply").onclick=async()=>{
-  cfg.bigs.forEach(b=>b.rate=srcHz(b.src));
+async function apply(){          // false if the board did not accept the configuration
+  cfg.bigs.forEach(b=>b.rate=srcHz(b.src)??b.rate);
   const json=JSON.stringify(cfg); log(`apply ${json.length} B`);
-  try{ if(!demo) await writeBig(chr.cfg,ENC.encode(json)); dirty=false; $("btnApply").textContent="Apply"; log("accepted (not saved yet)"); }
-  catch(e){ await readStatus(); log("rejected: "+(status.err||e.message)); }
-};
+  try{ if(!demo) await writeBig(chr.cfg,ENC.encode(json)); dirty=false; $("btnApply").textContent="Apply"; log("accepted (not saved yet)"); return true; }
+  catch(e){ await readStatus(); log("rejected: "+(status.err||e.message)); return false; }
+}
+$("btnApply").onclick=apply;
 $("btnSave").onclick=async()=>{
   if(!confirm("Save and restart the board? The stream stops for a few seconds.")) return;
-  try{ await $("btnApply").onclick(); await cmd("save"); log("saved, board restarting: reconnect in a few seconds"); }
+  try{ if(!await apply()){ log("NOT saved: fix the error above"); return; } await cmd("save"); log("saved, board restarting: reconnect in a few seconds"); }
   catch(e){log("save: "+e.message)}
 };
-$("btnOta").onclick=()=>cmd("ota").then(readStatus).catch(e=>log(e.message));
+$("btnOta").onclick=async()=>{
+  try{
+    await cmd("ota");
+    if(demo) return;
+    for(let i=0;i<30;i++){           // wait for the board to report a result
+      await new Promise(r=>setTimeout(r,1000));
+      await readStatus();
+      if(statusFailed||!["queued","checking"].includes(status.ota)) break;
+    }
+    if(!statusFailed) log(`update: ${status.ota} (running ${status.fw}, WiFi ${status.wifi})`);
+    if(status.ota==="updating") log("the board restarts when done: reconnect in a minute");
+  }catch(e){ log("update: "+e.message); }
+};
 $("btnReboot").onclick=()=>{ if(confirm("Restart the board?")) cmd("reboot").catch(e=>log(e.message)); };
 $("btnFactory").onclick=()=>{ if(confirm("Erase the saved configuration (WiFi is kept) and restart?")) cmd("factory").catch(e=>log(e.message)); };
 $("btnSecrets").onclick=async()=>{
