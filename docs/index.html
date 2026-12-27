@@ -110,7 +110,7 @@ const ENC = new TextEncoder(), DEC = new TextDecoder();
 const STAGES = [];   // processing stages (EQ, translation...) go here when the firmware has them
 const PRESETS = {    // same values as big_profile.c
   interop:{frame_us:10000,octets:100,rtn:4,lat_ms:65,pd_us:80000,phy:1,tx_dbm:127},
-  low:    {frame_us:10000,octets:100,rtn:2,lat_ms:20,pd_us:20000,phy:2,tx_dbm:127},
+  low:    {frame_us:10000,octets:100,rtn:2,lat_ms:10,pd_us:40000,phy:2,tx_dbm:127},
   far:    {frame_us:10000,octets:100,rtn:4,lat_ms:100,pd_us:60000,phy:1,tx_dbm:9}
 };
 const kbps = b => Math.round(b.octets * 8000 / b.frame_us);
